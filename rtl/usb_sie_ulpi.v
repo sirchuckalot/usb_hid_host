@@ -1,4 +1,4 @@
-// usb_sie_ulpi.v : USB 2.0 FS/LS/PRE Host SIE for a ULPI PHY (tested in simulation for USB3300)
+// usb_sie_ulpi.v : USB 2.0 FS/LS/PRE Host SIE for a ULPI PHY (runs on hardware with a USB3300)
 //
 // Byte-level counterpart of usb_sie_phy.v. Same registers, same DMA port, same firmware
 // (contract: doc/usb_sie_regs.md). One clock: the PHY's 60 MHz CLKOUT.

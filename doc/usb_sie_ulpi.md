@@ -2,7 +2,7 @@
 
 Why [rtl/usb_sie_ulpi.v](../rtl/usb_sie_ulpi.v) looks the way it does. For wiring see [usb_hid_host.md](usb_hid_host.md#ulpi-phy-phy_ulpi1), for the registers see [usb_sie_regs.md](usb_sie_regs.md).
 
-Status: passes all simulations below, not yet run on hardware.
+Status: runs on hardware with a USB3300, see [On hardware](#on-hardware). Passes all simulations below.
 
 ## Overview
 
@@ -32,6 +32,23 @@ SOF and ACK need no fetch and enter at `S_CMD`. A received packet enters at `S_W
 | Received length has its own counter | The CPU may read it after later SOFs and PHY register writes. Sharing it was a bug, see `RX_LEN_HOLD` in the testbench. |
 | PHY register writes only when the mode changes | Speed, PRE and bus reset are all in Function Control. Nothing is read back. |
 | Full-Speed and Low-Speed only | Same scope as the core. High-Speed would need chirp and a much faster data path. |
+
+## On hardware
+
+December 2026, on a Pano Logic G2 rev B: Spartan-6, USB3300, and the board's own USB2514 hub between the PHY and the devices. Firmware built with `OPT=bram CFG_UART_DBG=1`.
+
+| Tested | Result |
+|---|---|
+| Starting with three devices on the hub, one of them a flash drive the core does not support | 144 of 144 starts |
+| USB transactions recorded on the ULPI bus | 3,967 checked, none sent wrong, none misread |
+| Keyboard (Logitech receiver `046d:c52b`) | Letters, Shift, arrows, Enter, three keys held together |
+| Mouse (same receiver) | Movement, left, right and middle button, wheel both ways |
+| Gamepad (8BitDo adapter `2dc8:3100`) | All buttons, D-pad, both sticks to their ends, button and D-pad together |
+| Swapping one receiver for another while running | New one found, gamepad kept working |
+
+Keyboard, mouse and gamepad were checked by the reports the firmware received, as it prints them on `dbg_uart_tx`, not at the core's own output ports. Two bugs turned up only on hardware and are fixed: the USB3300 takes three bytes back to back, and a slow device behind a hub could block the next one.
+
+Not tried on hardware yet: Low-Speed devices, Xbox 360, Switch Pro, USB-MIDI, runs of many hours, other ULPI PHYs.
 
 ## The simulated PHY
 

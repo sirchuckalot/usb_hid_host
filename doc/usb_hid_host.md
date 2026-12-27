@@ -53,7 +53,7 @@ For boards with PMOD headers, [usb_host_pmod](https://github.com/nand2mario/usb_
 
 ### ULPI PHY (`PHY_ULPI=1`)
 
-For boards that have a ULPI PHY (such as the USB3300) instead of raw USB pins. [rtl/usb_sie_ulpi.v](../rtl/usb_sie_ulpi.v) replaces `usb_sie_phy.v`; CPU, firmware image and all outputs stay the same. Tested in simulation against a USB3300 model ([sim/usb3300_model.v](../sim/usb3300_model.v)), not yet on hardware. Design notes: [usb_sie_ulpi.md](usb_sie_ulpi.md).
+For boards that have a ULPI PHY (such as the USB3300) instead of raw USB pins. [rtl/usb_sie_ulpi.v](../rtl/usb_sie_ulpi.v) replaces `usb_sie_phy.v`; CPU, firmware image and all outputs stay the same. Runs on a Pano Logic G2 with a USB3300 ([what was tested](usb_sie_ulpi.md#on-hardware)), and in simulation against a USB3300 model ([sim/usb3300_model.v](../sim/usb3300_model.v)). Design notes: [usb_sie_ulpi.md](usb_sie_ulpi.md).
 
 The PHY's 60 MHz clock output is the clock of the whole core. The board's top level owns the bidirectional bus, the clock buffer and the PHY reset:
 
