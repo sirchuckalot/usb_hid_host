@@ -36,6 +36,7 @@ add_file -type verilog "third_party/serv/rtl/serv_rf_top.v"
 
 add_file -type verilog "rtl/serv_8bit_bram.v"
 add_file -type verilog "rtl/usb_sie_phy.v"
+add_file -type verilog "rtl/usb_sie_ulpi.v"
 add_file -type verilog "rtl/host_out_regs.v"
 add_file -type verilog "rtl/uart_tx_mini.v"
 add_file -type verilog "rtl/usb_hid_host_min.v"

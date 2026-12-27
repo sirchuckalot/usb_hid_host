@@ -117,12 +117,13 @@ CORE_SRCS := \
 	$(SERV_SRCS) \
 	rtl/serv_8bit_bram.v \
 	rtl/usb_sie_phy.v \
+	rtl/usb_sie_ulpi.v \
 	rtl/host_out_regs.v \
 	rtl/uart_tx_mini.v \
 	rtl/usb_hid_host_min.v \
 	rtl/usb_hid_host.v
 
-.PHONY: all fw fw-sim update-prebuilt sim-phy-sie sim-soc sim-minimal test-all test-configs \
+.PHONY: all fw fw-sim update-prebuilt sim-phy-sie sim-ulpi-sie sim-soc sim-minimal test-all test-ulpi test-uart test-configs \
         synth-audit bitstream-console60k flash-console60k bitstream-nano20k flash-nano20k \
         clean-fw clean
 
@@ -160,20 +161,31 @@ fw-sim: | $(BUILD)
 	  --cfg-hub "$(CFG_HUB)" --cfg-uart-dbg "$(CFG_UART_DBG)"
 
 sim-phy-sie: | $(BUILD)
-	$(IVERILOG) -g2012 -o $(BUILD)/tb_phy_sie.vvp rtl/serv_8bit_bram.v rtl/usb_sie_phy.v sim/usb_phy_gpio.v sim/tb_phy_sie.v
+	$(IVERILOG) -g2012 -o $(BUILD)/tb_phy_sie.vvp rtl/serv_8bit_bram.v rtl/usb_sie_phy.v rtl/usb_sie_ulpi.v sim/usb_phy_gpio.v sim/usb3300_model.v sim/tb_phy_sie.v
 	$(VVP) $(BUILD)/tb_phy_sie.vvp
+
+# Same testbench on the ULPI engine: plain, random PHY interruptions, slow NXT
+sim-ulpi-sie: | $(BUILD)
+	for a in "0 1" "1 1" "1 0"; do set -- $$a; \
+	  $(IVERILOG) -g2012 -P tb_phy_sie.PHY_ULPI=1 -P tb_phy_sie.INJECT=$$1 -P tb_phy_sie.BURST=$$2 \
+	    -o $(BUILD)/tb_ulpi_sie.vvp rtl/serv_8bit_bram.v rtl/usb_sie_phy.v rtl/usb_sie_ulpi.v \
+	    sim/usb_phy_gpio.v sim/usb3300_model.v sim/tb_phy_sie.v && \
+	  $(VVP) $(BUILD)/tb_ulpi_sie.vvp || exit 1; \
+	done
 
 sim-minimal: | $(BUILD)
 	$(IVERILOG) -g2012 -DSIM_FAST -o $(BUILD)/tb_minimal.vvp $(CORE_SRCS) rtl/usb_hid_host_v1.v sim/usb_phy_gpio.v sim/tb_minimal.v
 	$(VVP) $(BUILD)/tb_minimal.vvp
 
 DEV_MODE ?= 0
+PHY_ULPI ?= 0
 
 sim-soc: fw-sim
 	$(IVERILOG) -g2012 -DINIT_BRAM_HEX -DSERV_CLEAR_RAM \
 	  -I$(BUILD) \
 	  -P tb_usb_hid_host.DEV_MODE=$(DEV_MODE) \
-	  -o $(BUILD)/tb_host.vvp $(CORE_SRCS) sim/usb_phy_gpio.v sim/tb_usb_hid_host.v
+	  -P tb_usb_hid_host.PHY_ULPI=$(PHY_ULPI) -P tb_usb_hid_host.INJECT=$(PHY_ULPI) \
+	  -o $(BUILD)/tb_host.vvp $(CORE_SRCS) sim/usb_phy_gpio.v sim/usb3300_model.v sim/tb_usb_hid_host.v
 	$(VVP) $(BUILD)/tb_host.vvp
 
 test-all: sim-phy-sie sim-minimal
@@ -183,6 +195,20 @@ test-all: sim-phy-sie sim-minimal
 	$(MAKE) sim-soc CFG_MIDI=1 DEV_MODE=3
 	$(MAKE) sim-soc CFG_MIDI=1 DEV_MODE=4
 	$(MAKE) sim-soc CFG_MIDI=1 DEV_MODE=5
+
+# Same six device modes and the same firmware through the ULPI engine
+test-ulpi: sim-ulpi-sie
+	$(MAKE) sim-soc CFG_MIDI=1 PHY_ULPI=1 DEV_MODE=0
+	$(MAKE) sim-soc CFG_MIDI=1 PHY_ULPI=1 DEV_MODE=1
+	$(MAKE) sim-soc CFG_MIDI=1 PHY_ULPI=1 DEV_MODE=2
+	$(MAKE) sim-soc CFG_MIDI=1 PHY_ULPI=1 DEV_MODE=3
+	$(MAKE) sim-soc CFG_MIDI=1 PHY_ULPI=1 DEV_MODE=4
+	$(MAKE) sim-soc CFG_MIDI=1 PHY_ULPI=1 DEV_MODE=5
+
+# Debug UART on: the receiver in the testbench must read clean 115200 baud text on both engines
+test-uart:
+	$(MAKE) sim-soc OPT=bram CFG_UART_DBG=1 PHY_ULPI=0 DEV_MODE=4
+	$(MAKE) sim-soc OPT=bram CFG_UART_DBG=1 PHY_ULPI=1 DEV_MODE=4
 
 test-configs:
 	# Default config (CFG_MIDI=0, OPT=lut) -> 8 KB

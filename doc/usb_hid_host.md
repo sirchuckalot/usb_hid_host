@@ -38,6 +38,8 @@ Instead, `usb_hid_host` pairs a bit-serial RISC-V CPU with a soft USB PHY/SIE in
 3. **Fused half-duplex SIE + GPIO PHY (`rtl/usb_sie_phy.v`):** Handles the physical interface as well as USB packet and transaction control (called a Serial Interface Engine, or SIE, in USB parlance). Because USB is half-duplex, TX and RX share one shift register, bit timer, and CRC16 unit. Hardware streams bytes via DMA, handles NRZI, bit-stuffing, CRC16, Hub `PRE` preambles, 1 ms SOF/keep-alive generation, and automatic `ACK`.
 4. **Thin output registers (`rtl/host_out_regs.v`):** Firmware writes decoded HID/XInput/MIDI state to memory-mapped registers at `0x2000_0000`, driving clean parallel Verilog ports and single-cycle report strobes for your FPGA logic.
 
+The registers between firmware and SIE are specified in [usb_sie_regs.md](usb_sie_regs.md). A second SIE, `rtl/usb_sie_ulpi.v`, implements the same registers for boards with an external ULPI PHY (`PHY_ULPI=1`, 60 MHz).
+
 ## Hardware Connection
 
 Connect a USB-A receptacle to two 3.3 V FPGA GPIO pins (with 15 kΩ pull-down resistors on `D+` and `D-` to `GND` for host-side termination, plus 22–33 Ω series resistors if your board does not include them):
@@ -48,6 +50,35 @@ Connect a USB-A receptacle to two 3.3 V FPGA GPIO pins (with 15 kΩ pull-down re
 * `D-` → FPGA `usb_dm` (with 15 kΩ pull-down to GND)
 
 For boards with PMOD headers, [usb_host_pmod](https://github.com/nand2mario/usb_host_pmod) provides the USB-A socket and termination resistors directly.
+
+### ULPI PHY (`PHY_ULPI=1`)
+
+For boards that have a ULPI PHY (such as the USB3300) instead of raw USB pins. [rtl/usb_sie_ulpi.v](../rtl/usb_sie_ulpi.v) replaces `usb_sie_phy.v`; CPU, firmware image and all outputs stay the same. Tested in simulation against a USB3300 model ([sim/usb3300_model.v](../sim/usb3300_model.v)), not yet on hardware. Design notes: [usb_sie_ulpi.md](usb_sie_ulpi.md).
+
+The PHY's 60 MHz clock output is the clock of the whole core. The board's top level owns the bidirectional bus, the clock buffer and the PHY reset:
+
+```verilog
+wire       ulpi_oe;
+wire [7:0] ulpi_do;
+assign ulpi_data = ulpi_oe ? ulpi_do : 8'hzz;       // the only tristate, at the pads
+
+usb_hid_host #(.PHY_ULPI(1'b1)) u_usb (
+    .usbclk       (ulpi_clk),                       // 60 MHz from the PHY, through a clock buffer
+    .usbrst_n     (usbrst_n),                       // synchronous to ulpi_clk
+    .ulpi_dir     (ulpi_dir),
+    .ulpi_nxt     (ulpi_nxt),
+    .ulpi_stp     (ulpi_stp),
+    .ulpi_data_i  (ulpi_data),
+    .ulpi_data_o  (ulpi_do),
+    .ulpi_data_oe (ulpi_oe),
+    // ... kbd_*, mouse_*, pad_* as usual, usb_dp_*/usb_dm_* unconnected
+);
+```
+
+* Hold `usbrst_n` low until the PHY is out of reset and its clock runs. There is no `usbclk` before that.
+* 60 MHz is fixed by the ULPI standard, not a choice of the USB3300, so it is not a parameter. Some PHYs take the 60 MHz from the board instead of making it; then clock core and PHY from that.
+* `ULPI_OTG_CTRL`: `8'h66` (default) turns VBUS on through the PHY's `CPEN` pin, `8'h06` leaves VBUS to the board. Both enable the 15 kΩ pull-downs inside the PHY.
+* The debug UART (`ENABLE_UART_DBG=1`, firmware built with `CFG_UART_DBG=1`) follows the engine: same text at the same `DBG_BAUD` on 48 and 60 MHz (`make test-uart`).
 
 ## Firmware & Build-Time Customization
 
@@ -69,6 +100,47 @@ Every decoded report pulses a 1-clock strobe (`kbd_report`, `mouse_report`, `pad
 * **Mouse:** `mouse_btn[7:0]`, signed 12-bit `mouse_dx` / `mouse_dy`, and signed 8-bit `mouse_wheel`.
 * **Gamepad / XInput / Switch Pro:** Unified `pad_dpad[3:0]` (`{up, down, left, right}`), `pad_btns[11:0]` (`{r3, l3, guide, start, select, rb, lb, y, x, b, a, extra}`), signed 8-bit sticks `pad_lx/ly/rx/ry`, triggers `pad_lt/rt`, and optional XInput rumble input `pad_rumble[15:0]`.
 * **USB-MIDI (`ENABLE_MIDI=1`):** Raw 32-bit USB-MIDI Event Packet on `midi_pkt` with `midi_valid` strobe.
+
+### Carrying the outputs into another clock
+
+All outputs belong to `usbclk`. Your design most likely runs on another clock, and these outputs must not be used there directly:
+
+* A report is written in two steps (for example `kbd_key1..3`, then `kbd_key4..6`). It is complete when its strobe pulses, not before.
+* The strobe is one `usbclk` long. A slower clock can miss it, a faster one can see it twice.
+* Bits of a bus that each go through their own synchronizer can arrive in different clocks, so a value like `mouse_dx` can be read as something that was never sent.
+
+The safe way: copy the report in `usbclk` when the strobe pulses, then send one bit across to say that the copy is ready. By the time that bit arrives, the copy has been still for more than a clock.
+
+```verilog
+// usbclk side: snapshot + toggle
+reg [47:0] snap;
+reg        tgl = 1'b0;
+always @(posedge usbclk)
+    if (mouse_report) begin
+        snap <= {dev_idx, 6'd0, mouse_btn, mouse_wheel, mouse_dx, mouse_dy};
+        tgl  <= ~tgl;
+    end
+
+// your clock: synchronize the toggle, take the snapshot when it changes
+(* ASYNC_REG = "TRUE" *) reg [1:0] sync = 2'b00;
+reg        seen = 1'b0;
+reg        new_report = 1'b0;               // one clk per report
+reg [47:0] report;
+always @(posedge clk) begin
+    sync       <= {sync[0], tgl};
+    seen       <= sync[1];
+    new_report <= sync[1] ^ seen;
+    if (sync[1] ^ seen)
+        report <= snap;
+end
+```
+
+* **Mouse:** add `dx`/`dy` once per `new_report`. They are movement since the last report, not a position.
+* **Keyboard and gamepads:** the same code, one copy per class. Include `dev_idx` if you use a hub. If you only need a few separate buttons (a NES pad, say), two flip-flops per button are enough, because each bit stands alone and is held until it changes.
+* **USB-MIDI:** use a small asynchronous FIFO, written by `midi_valid`. One USB packet can carry 16 events in a row and none may be lost.
+* **`pad_rumble` (input):** it goes the other way. Change it rarely and hold it: a torn value is corrected on the next poll.
+* **Constraints:** `usbclk` and `clk` are asynchronous. Tell the tools so, but limit the `snap` → `report` delay to one `clk` period.
+* The snapshot needs about three `clk` periods between two reports of the same class. A USB transaction lies between them, so any `clk` above a few MHz is fine.
 
 For legacy v1 port compatibility (`inout usb_dp/usb_dm`, `typ`, `report`, `game_l..sta`), instantiate [rtl/usb_hid_host_v1.v](../rtl/usb_hid_host_v1.v) with `.MINIMAL(1)` (12 MHz UKP) or `.MINIMAL(0)` (48 MHz default engine).
 

@@ -18,6 +18,8 @@
 
 module usb_hid_host #(
     parameter [0:0]   MINIMAL         = 1'b0,          // 0 = SERV+SIE (48 MHz), 1 = UKP (12 MHz)
+    parameter [0:0]   PHY_ULPI        = 1'b0,          // 0 = D+/D- pins, 1 = external ULPI PHY (60 MHz, MINIMAL=0 only)
+    parameter [7:0]   ULPI_OTG_CTRL   = 8'h66,         // PHY OTG Control: pulldowns + VBUS on (8'h06 = VBUS not driven by PHY)
     parameter integer BRAM_KB         = 8,             // 4 (2 BSRAM), 6 (3 BSRAM), or 8 (4 BSRAM)
     parameter integer CPU_W           = 1,             // 1 = SERV (OPT=lut/bram), 4 = QERV (OPT=fast)
     parameter [0:0]   COMPRESSED      = 1'b0,          // 0 = RV32I (OPT=lut), 1 = RV32IC (OPT=bram)
@@ -32,7 +34,7 @@ module usb_hid_host #(
     parameter         INIT_HEX        = "rtl/usb_hid_host_fw.hex",
     parameter         MIN_ROM_HEX     = "rtl/usb_hid_host_min_rom.hex"
 ) (
-    input  wire        usbclk,         // 48.000 MHz (MINIMAL=0) or 12.000 MHz (MINIMAL=1)
+    input  wire        usbclk,         // 48 MHz (default), 12 MHz (MINIMAL=1) or PHY clock out, 60 MHz (PHY_ULPI=1)
     input  wire        usbrst_n,       // Active-low synchronous reset
 
     // Direct 3.3V USB pins (split I/O for clean simulation & multi-vendor portability)
@@ -75,7 +77,15 @@ module usb_hid_host #(
     output wire [31:0] midi_pkt,
 
     // Optional debug UART TX (ENABLE_UART_DBG=0 by default)
-    output wire        dbg_uart_tx
+    output wire        dbg_uart_tx,
+
+    // ULPI PHY (PHY_ULPI=1 only, otherwise leave unconnected; split I/O like the USB pins)
+    input  wire        ulpi_dir,
+    input  wire        ulpi_nxt,
+    output wire        ulpi_stp,
+    input  wire [7:0]  ulpi_data_i,
+    output wire [7:0]  ulpi_data_o,
+    output wire        ulpi_data_oe
 );
 
     generate
@@ -161,10 +171,13 @@ module usb_hid_host #(
             assign midi_valid    = 1'b0;
             assign midi_pkt      = 32'd0;
             assign dbg_uart_tx   = 1'b1;
+            assign ulpi_stp      = 1'b0;
+            assign ulpi_data_o   = 8'd0;
+            assign ulpi_data_oe  = 1'b0;
 
         end else begin : gen_advanced
             // =================================================================
-            // Advanced Engine: SERV (W=1/4) + 8-bit BRAM + Fused usb_sie_phy
+            // Advanced Engine: SERV (W=1/4) + 8-bit BRAM + USB SIE (usb_sie_phy or usb_sie_ulpi)
             // =================================================================
             localparam integer ADDR_W = $clog2(BRAM_KB * 1024);
 
@@ -256,31 +269,68 @@ module usb_hid_host #(
                 .mmio_rdata (mmio_rdata)
             );
 
-            usb_sie_phy #(
-                .ADDR_W         (ADDR_W),
-                .ENABLE_HUB_PRE (ENABLE_HUB_PRE)
-            ) u_sie_phy (
-                .clk          (usbclk),
-                .rst_n        (usbrst_n),
-                .usb_dp_i     (usb_dp_i),
-                .usb_dm_i     (usb_dm_i),
-                .usb_dp_o     (usb_dp_o),
-                .usb_dm_o     (usb_dm_o),
-                .usb_oe       (usb_oe),
-                .reg_sel      (mmio_sel && is_sie),
-                .reg_we       (mmio_we),
-                .reg_addr     (mmio_addr[3:2]),
-                .reg_wdata    (mmio_wdata),
-                .reg_rdata    (sie_rdata),
-                .dma_req      (dma_req),
-                .dma_we       (dma_we),
-                .dma_addr     (dma_addr),
-                .dma_wdata    (dma_wdata),
-                .dma_rdata    (dma_rdata),
-                .dma_ack      (dma_ack),
-                .dev_attached (root_attached),
-                .dev_fs       (dev_fs)
-            );
+            // Same registers and DMA port either way, see doc/usb_sie_regs.md
+            if (PHY_ULPI) begin : gen_phy_ulpi
+                usb_sie_ulpi #(
+                    .ADDR_W         (ADDR_W),
+                    .ENABLE_HUB_PRE (ENABLE_HUB_PRE),
+                    .OTG_CTRL       (ULPI_OTG_CTRL)
+                ) u_sie_ulpi (
+                    .clk          (usbclk),
+                    .rst_n        (usbrst_n),
+                    .ulpi_dir     (ulpi_dir),
+                    .ulpi_nxt     (ulpi_nxt),
+                    .ulpi_stp     (ulpi_stp),
+                    .ulpi_data_i  (ulpi_data_i),
+                    .ulpi_data_o  (ulpi_data_o),
+                    .ulpi_data_oe (ulpi_data_oe),
+                    .reg_sel      (mmio_sel && is_sie),
+                    .reg_we       (mmio_we),
+                    .reg_addr     (mmio_addr[3:2]),
+                    .reg_wdata    (mmio_wdata),
+                    .reg_rdata    (sie_rdata),
+                    .dma_req      (dma_req),
+                    .dma_we       (dma_we),
+                    .dma_addr     (dma_addr),
+                    .dma_wdata    (dma_wdata),
+                    .dma_rdata    (dma_rdata),
+                    .dma_ack      (dma_ack),
+                    .dev_attached (root_attached),
+                    .dev_fs       (dev_fs)
+                );
+                assign usb_dp_o = 1'b0;
+                assign usb_dm_o = 1'b0;
+                assign usb_oe   = 1'b0;
+            end else begin : gen_phy_gpio
+                usb_sie_phy #(
+                    .ADDR_W         (ADDR_W),
+                    .ENABLE_HUB_PRE (ENABLE_HUB_PRE)
+                ) u_sie_phy (
+                    .clk          (usbclk),
+                    .rst_n        (usbrst_n),
+                    .usb_dp_i     (usb_dp_i),
+                    .usb_dm_i     (usb_dm_i),
+                    .usb_dp_o     (usb_dp_o),
+                    .usb_dm_o     (usb_dm_o),
+                    .usb_oe       (usb_oe),
+                    .reg_sel      (mmio_sel && is_sie),
+                    .reg_we       (mmio_we),
+                    .reg_addr     (mmio_addr[3:2]),
+                    .reg_wdata    (mmio_wdata),
+                    .reg_rdata    (sie_rdata),
+                    .dma_req      (dma_req),
+                    .dma_we       (dma_we),
+                    .dma_addr     (dma_addr),
+                    .dma_wdata    (dma_wdata),
+                    .dma_rdata    (dma_rdata),
+                    .dma_ack      (dma_ack),
+                    .dev_attached (root_attached),
+                    .dev_fs       (dev_fs)
+                );
+                assign ulpi_stp     = 1'b0;
+                assign ulpi_data_o  = 8'd0;
+                assign ulpi_data_oe = 1'b0;
+            end
 
             host_out_regs #(
                 .ENABLE_KBD     (ENABLE_KBD),
@@ -330,7 +380,7 @@ module usb_hid_host #(
             if (ENABLE_UART_DBG) begin : gen_uart
                 wire uart_busy;
                 uart_tx_mini #(
-                    .CLK_FREQ  (48_000_000),
+                    .CLK_FREQ  (PHY_ULPI ? 60_000_000 : 48_000_000),
                     .BAUD_RATE (DBG_BAUD)
                 ) u_uart (
                     .clk      (usbclk),

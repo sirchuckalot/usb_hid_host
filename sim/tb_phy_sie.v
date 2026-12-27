@@ -1,9 +1,19 @@
 // tb_phy_sie.v : Unit testbench for serv_8bit_bram + usb_sie_host (bit-serial CRC5/16 + zero-copy DMA) + usb_phy_gpio
+//
+// PHY_ULPI=0 : usb_sie_phy (D+/D- pins)     PHY_ULPI=1 : usb_sie_ulpi + usb3300_model
+// Both engines must pass the same tests: this is the check for doc/usb_sie_regs.md
 `timescale 1ns/1ps
 
-module tb_phy_sie;
+module tb_phy_sie #(
+    parameter integer PHY_ULPI = 0,
+    parameter integer INJECT   = 0,  // PHY_ULPI=1: random RX CMDs that collide with the link
+    parameter integer BURST    = 1   // PHY_ULPI=1: 1 = PHY takes first bytes back-to-back, 0 = slow NXT
+);
     reg clk = 0;
-    always #10.4166667 clk = ~clk; // 48 MHz
+    always #10.4166667 clk = ~clk; // 48 MHz (device side)
+    reg clk60 = 0;
+    always #8.3333333 clk60 = ~clk60;
+    wire hclk = PHY_ULPI ? clk60 : clk; // host side
 
     reg rst_n = 0;
 
@@ -27,7 +37,7 @@ module tb_phy_sie;
         .BRAM_KB (8),
         .ADDR_W  (13)
     ) u_bram (
-        .clk        (clk),
+        .clk        (hclk),
         .rst_n      (rst_n),
         .ibus_adr   (32'd0),
         .ibus_cyc   (1'b0),
@@ -70,19 +80,52 @@ module tb_phy_sie;
     wire bus_dp = host_oe ? host_dp_o : (dev_oe ? dev_dp_o : (dev_present ? (dev_is_fs ? 1'b1 : 1'b0) : 1'b0));
     wire bus_dm = host_oe ? host_dm_o : (dev_oe ? dev_dm_o : (dev_present ? (dev_is_fs ? 1'b0 : 1'b1) : 1'b0));
 
-    usb_sie_phy #(.ADDR_W(13), .ENABLE_HUB_PRE(1'b1)) u_host (
-        .clk(clk), .rst_n(rst_n),
-        .usb_dp_i(bus_dp), .usb_dm_i(bus_dm),
-        .usb_dp_o(host_dp_o), .usb_dm_o(host_dm_o), .usb_oe(host_oe),
-        .reg_sel(mmio_sel && (mmio_addr[31:28] == 4'h1)),
-        .reg_we(mmio_we),
-        .reg_addr(mmio_addr[3:2]),
-        .reg_wdata(mmio_wdata),
-        .reg_rdata(sie_rdata),
-        .dma_req(dma_req), .dma_we(dma_we), .dma_addr(dma_addr),
-        .dma_wdata(dma_wdata), .dma_rdata(dma_rdata), .dma_ack(dma_ack),
-        .dev_attached(dev_attached), .dev_fs(dev_fs)
-    );
+    wire       u_dir, u_nxt, u_stp, u_oe;
+    wire [7:0] u_di, u_do;
+    reg        force_rxerr = 1'b0;
+    integer    ulpi_ka = 0; // LS keep-alives seen by the PHY
+
+    generate if (PHY_ULPI) begin : gen_ulpi
+        usb_sie_ulpi #(.ADDR_W(13), .ENABLE_HUB_PRE(1'b1)) u_host (
+            .clk(hclk), .rst_n(rst_n),
+            .ulpi_dir(u_dir), .ulpi_nxt(u_nxt), .ulpi_stp(u_stp),
+            .ulpi_data_i(u_di), .ulpi_data_o(u_do), .ulpi_data_oe(u_oe),
+            .reg_sel(mmio_sel && (mmio_addr[31:28] == 4'h1)),
+            .reg_we(mmio_we),
+            .reg_addr(mmio_addr[3:2]),
+            .reg_wdata(mmio_wdata),
+            .reg_rdata(sie_rdata),
+            .dma_req(dma_req), .dma_we(dma_we), .dma_addr(dma_addr),
+            .dma_wdata(dma_wdata), .dma_rdata(dma_rdata), .dma_ack(dma_ack),
+            .dev_attached(dev_attached), .dev_fs(dev_fs)
+        );
+
+        usb3300_model #(.INJECT(INJECT), .BURST(BURST)) u_phy (
+            .clk(hclk), .reset(1'b0),
+            .dir(u_dir), .nxt(u_nxt), .stp(u_stp),
+            .data_i(u_do), .data_i_oe(u_oe), .data_o(u_di),
+            .dp_i(bus_dp), .dm_i(bus_dm),
+            .dp_o(host_dp_o), .dm_o(host_dm_o), .oe(host_oe), .cpen()
+        );
+        always @(posedge hclk) begin
+            ulpi_ka = u_phy.n_ka;
+            if (force_rxerr) begin u_phy.hit_rxerr = 1'b1; force_rxerr = 1'b0; end
+        end
+    end else begin : gen_gpio
+        usb_sie_phy #(.ADDR_W(13), .ENABLE_HUB_PRE(1'b1)) u_host (
+            .clk(hclk), .rst_n(rst_n),
+            .usb_dp_i(bus_dp), .usb_dm_i(bus_dm),
+            .usb_dp_o(host_dp_o), .usb_dm_o(host_dm_o), .usb_oe(host_oe),
+            .reg_sel(mmio_sel && (mmio_addr[31:28] == 4'h1)),
+            .reg_we(mmio_we),
+            .reg_addr(mmio_addr[3:2]),
+            .reg_wdata(mmio_wdata),
+            .reg_rdata(sie_rdata),
+            .dma_req(dma_req), .dma_we(dma_we), .dma_addr(dma_addr),
+            .dma_wdata(dma_wdata), .dma_rdata(dma_rdata), .dma_ack(dma_ack),
+            .dev_attached(dev_attached), .dev_fs(dev_fs)
+        );
+    end endgenerate
 
     usb_phy_gpio u_dev_phy (
         .clk(clk), .rst_n(rst_n),
@@ -238,14 +281,14 @@ module tb_phy_sie;
         input [31:0] val;
         input [3:0]  sel;
         begin
-            @(posedge clk);
+            @(posedge hclk);
             dbus_adr <= addr;
             dbus_dat <= val;
             dbus_sel <= sel;
             dbus_we  <= 1'b1;
             dbus_cyc <= 1'b1;
-            @(posedge clk);
-            while (!dbus_ack) @(posedge clk);
+            @(posedge hclk);
+            while (!dbus_ack) @(posedge hclk);
             dbus_cyc <= 1'b0;
             dbus_we  <= 1'b0;
         end
@@ -255,13 +298,13 @@ module tb_phy_sie;
         input  [31:0] addr;
         output [31:0] val;
         begin
-            @(posedge clk);
+            @(posedge hclk);
             dbus_adr <= addr;
             dbus_sel <= 4'hF;
             dbus_we  <= 1'b0;
             dbus_cyc <= 1'b1;
-            @(posedge clk);
-            while (!dbus_ack) @(posedge clk);
+            @(posedge hclk);
+            while (!dbus_ack) @(posedge hclk);
             val = dbus_rdt;
             dbus_cyc <= 1'b0;
         end
@@ -308,7 +351,7 @@ module tb_phy_sie;
         rst_n = 0;
         repeat (10) @(posedge clk);
         rst_n = 1;
-        repeat (5) @(posedge clk);
+        repeat (PHY_ULPI ? 1500 : 5) @(posedge clk); // ULPI: PHY start-up
 
         // 1. Test 8-bit BRAM 32-bit word & byte-enable writes/reads
         bus_wr(32'h0000_0100, 32'hDEADBEEF, 4'hF);
@@ -462,6 +505,97 @@ module tb_phy_sie;
             $display("FAIL [LS_IN_8B]: st=%08x ack=%0d v=%08x", st, ack_rx_cnt, v);
             fail_cnt = fail_cnt + 1;
         end else $display("PASS [LS_IN_8B]: 8B LS DMA + HW ACK OK");
+
+        // --- Bus reset, recovery, detach, restart: same behavior from both engines ---
+        write_tok(32'h0000_0240, 8'h2D, 7'd1, 4'd0, 8'hC3);
+        bus_wr(32'h0000_0244, 32'hFFFFFFFF, 4'hF); // forces bit stuffing
+        bus_wr(32'h0000_0248, 32'h7EFCFFFF, 4'hF);
+        resp_mode     = 3'd1;
+        data_crc16_ok = 1'b1;
+        bus_wr(32'h1000_0004, 32'h0000_0240, 4'hF);
+        bus_wr(32'h1000_0008, 32'h0000_0041, 4'hF); // tx_len=8, LS, is_tx=1
+        wait_xfer_done(st);
+        if (st[3:1] !== 3'd0 || !data_crc16_ok) begin
+            $display("FAIL [LS_OUT_8B]: st=%08x crc16=%b", st, data_crc16_ok);
+            fail_cnt = fail_cnt + 1;
+        end else $display("PASS [LS_OUT_8B]: stuffed payload + CRC16 OK");
+
+        if (PHY_ULPI) begin
+            bus_wr(32'h1000_0000, 32'h0000_0002, 4'hF); // LS root, sof_en=1
+            repeat (150000) @(posedge clk);
+            if (ulpi_ka < 2) begin
+                $display("FAIL [LS_KEEPALIVE]: n=%0d", ulpi_ka);
+                fail_cnt = fail_cnt + 1;
+            end else $display("PASS [LS_KEEPALIVE]");
+        end
+
+        bus_wr(32'h1000_0000, 32'h0000_0001, 4'hF); // reset=1
+        repeat (4000) @(posedge clk);
+        if (!(host_oe && !host_dp_o && !host_dm_o)) begin
+            $display("FAIL [BUS_RESET_SE0]");
+            fail_cnt = fail_cnt + 1;
+        end else $display("PASS [BUS_RESET_SE0]");
+
+        dev_is_fs = 1'b1;
+        bus_wr(32'h1000_0000, 32'h0000_0004, 4'hF);
+        repeat (2000) @(posedge clk);
+        bus_wr(32'h1000_0004, 32'h0000_0240, 4'hF);
+        bus_wr(32'h1000_0008, 32'h0000_0203, 4'hF); // 64B OUT, then reset in the middle of it
+        repeat (900) @(posedge clk);
+        bus_wr(32'h1000_0000, 32'h0000_0005, 4'hF);
+        bus_rd(32'h1000_0000, st);
+        repeat (4000) @(posedge clk);
+        if (st[0] || !(host_oe && !host_dp_o && !host_dm_o)) begin
+            $display("FAIL [RESET_MID_TX]: st=%08x", st);
+            fail_cnt = fail_cnt + 1;
+        end
+        dev_rx_len = 0; // a real device drops a cut-off packet on bus reset
+        bus_wr(32'h1000_0000, 32'h0000_0004, 4'hF);
+        repeat (4000) @(posedge clk);
+        write_tok(32'h0000_0230, 8'h69, 7'd3, 4'd0, 8'h00);
+        resp_mode     = 3'd2;
+        resp_data_len = 0;
+        ack_rx_cnt    = 0;
+        bus_wr(32'h1000_0004, 32'h0000_0230, 4'hF);
+        bus_wr(32'h1000_0008, 32'h2, 4'hF);
+        wait_xfer_done(st);
+        if (st[3:1] !== 3'd0 || st[10:4] !== 7'd0 || ack_rx_cnt != 1) begin
+            $display("FAIL [RESET_MID_TX+IN_ZLP]: st=%08x ack=%0d", st, ack_rx_cnt);
+            fail_cnt = fail_cnt + 1;
+        end else $display("PASS [RESET_MID_TX+IN_ZLP]: clean recovery");
+
+        if (PHY_ULPI) begin
+            resp_data_len = 8;
+            ack_rx_cnt    = 0;
+            force_rxerr   = 1'b1;
+            bus_wr(32'h1000_0004, 32'h0000_0230, 4'hF);
+            bus_wr(32'h1000_0008, 32'h2, 4'hF);
+            wait_xfer_done(st);
+            if (st[3:1] !== 3'd4 || ack_rx_cnt != 0) begin
+                $display("FAIL [ULPI_RX_ERROR]: st=%08x ack=%0d", st, ack_rx_cnt);
+                fail_cnt = fail_cnt + 1;
+            end else $display("PASS [ULPI_RX_ERROR]: rejected, no ACK");
+        end
+
+        dev_present = 1'b0;
+        repeat (2000) @(posedge clk);
+        bus_rd(32'h1000_0000, v);
+        if (v[13]) begin
+            $display("FAIL [DETACH]: USB_STAT=%08x", v);
+            fail_cnt = fail_cnt + 1;
+        end else $display("PASS [DETACH]");
+
+        dev_present = 1'b1;
+        repeat (2000) @(posedge clk);
+        rst_n = 0; // FPGA restart with the device plugged in and the PHY still powered
+        repeat (20) @(posedge clk);
+        rst_n = 1;
+        repeat (2000) @(posedge clk);
+        bus_rd(32'h1000_0000, v);
+        if (v[14:13] !== 2'b11) begin
+            $display("FAIL [WARM_RESTART]: USB_STAT=%08x", v);
+            fail_cnt = fail_cnt + 1;
+        end else $display("PASS [WARM_RESTART]");
 
         if (fail_cnt == 0) begin
             $display("ALL V02 PHY/SIE/DMA UNIT TESTS PASSED!");

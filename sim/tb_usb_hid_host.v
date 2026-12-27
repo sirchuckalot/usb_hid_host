@@ -1,5 +1,6 @@
 // tb_usb_hid_host.v : Full-system verification of usb_hid_host v2 (SERV + 8-bit BRAM + fused usb_sie_phy)
 //
+// PHY_ULPI=0 : D+/D- pins at 48 MHz    PHY_ULPI=1 : ULPI through usb3300_model at 60 MHz (same firmware image)
 // DEV_MODE=0 : FS Composite HID Keyboard + Mouse (intf=0 Kbd, intf=1 Mouse)
 // DEV_MODE=1 : FS Generic HID Gamepad with custom HID Report Descriptor (Report ID + Hat + Axes + Buttons)
 // DEV_MODE=2 : FS Wired Xbox 360 / XInput (4 intfs, 153B config, LED init OUT, 20B report IN, Rumble OUT)
@@ -10,10 +11,16 @@
 `include "fw_sim_cfg.vh"
 
 module tb_usb_hid_host #(
-    parameter integer DEV_MODE = 0
+    parameter integer DEV_MODE = 0,
+    parameter integer PHY_ULPI = 0,
+    parameter integer INJECT   = 0,  // PHY_ULPI=1: random RX CMDs that collide with the link
+    parameter integer BURST    = 1   // PHY_ULPI=1: 1 = PHY takes first bytes back-to-back, 0 = slow NXT
 );
     reg clk = 0;
-    always #10.4166667 clk = ~clk; // 48 MHz
+    always #10.4166667 clk = ~clk; // 48 MHz (device side)
+    reg clk60 = 0;
+    always #8.3333333 clk60 = ~clk60;
+    wire hclk = PHY_ULPI ? clk60 : clk; // host side
 
     reg rst_n = 0;
 
@@ -51,8 +58,26 @@ module tb_usb_hid_host #(
     wire [31:0] midi_pkt;
     wire        dbg_uart_tx;
 
+    wire       gpio_dp_o, gpio_dm_o, gpio_oe;
+    wire       u_dir, u_nxt, u_stp, u_oe;
+    wire [7:0] u_di, u_do;
+
+    generate if (PHY_ULPI) begin : gen_ulpi
+        usb3300_model #(.INJECT(INJECT), .BURST(BURST)) u_phy (
+            .clk(hclk), .reset(1'b0),
+            .dir(u_dir), .nxt(u_nxt), .stp(u_stp),
+            .data_i(u_do), .data_i_oe(u_oe), .data_o(u_di),
+            .dp_i(bus_dp), .dm_i(bus_dm),
+            .dp_o(host_dp_o), .dm_o(host_dm_o), .oe(host_oe), .cpen()
+        );
+    end else begin : gen_gpio
+        assign {host_dp_o, host_dm_o, host_oe} = {gpio_dp_o, gpio_dm_o, gpio_oe};
+        assign {u_dir, u_nxt, u_di}            = 10'd0;
+    end endgenerate
+
     usb_hid_host #(
         .MINIMAL         (1'b0),
+        .PHY_ULPI        (PHY_ULPI[0]),
         .BRAM_KB         (`USB_HOST_BRAM_KB),
         .CPU_W           (`USB_HOST_CPU_W),
         .COMPRESSED      (`USB_HOST_COMPRESSED),
@@ -65,13 +90,13 @@ module tb_usb_hid_host #(
         .ENABLE_UART_DBG (`USB_HOST_ENABLE_UART_DBG),
         .INIT_HEX        (`USB_HOST_INIT_HEX)
     ) u_dut (
-        .usbclk        (clk),
+        .usbclk        (hclk),
         .usbrst_n      (rst_n),
         .usb_dp_i      (bus_dp),
         .usb_dm_i      (bus_dm),
-        .usb_dp_o      (host_dp_o),
-        .usb_dm_o      (host_dm_o),
-        .usb_oe        (host_oe),
+        .usb_dp_o      (gpio_dp_o),
+        .usb_dm_o      (gpio_dm_o),
+        .usb_oe        (gpio_oe),
         .dev_connected (dev_connected),
         .dev_type      (dev_type),
         .dev_idx       (dev_idx),
@@ -103,7 +128,13 @@ module tb_usb_hid_host #(
         .pad_rumble    (pad_rumble),
         .midi_valid    (midi_valid),
         .midi_pkt      (midi_pkt),
-        .dbg_uart_tx   (dbg_uart_tx)
+        .dbg_uart_tx   (dbg_uart_tx),
+        .ulpi_dir      (u_dir),
+        .ulpi_nxt      (u_nxt),
+        .ulpi_stp      (u_stp),
+        .ulpi_data_i   (u_di),
+        .ulpi_data_o   (u_do),
+        .ulpi_data_oe  (u_oe)
     );
 
     // =========================================================================
@@ -630,7 +661,7 @@ module tb_usb_hid_host #(
     integer kbd_ok = 0, mouse_ok = 0, pad_ok = 0, rel_ok = 0, midi_on_ok = 0, midi_off_ok = 0;
     integer hub_xbox_ok = 0, hub_lskbd_ok = 0;
 
-    always @(posedge clk) begin
+    always @(posedge hclk) begin
         if (kbd_report) begin
             if (kbd_modifiers == 8'h02 && kbd_key1 == 8'h04 && kbd_key2 == 8'h05) begin
                 kbd_ok <= kbd_ok + 1;
@@ -673,13 +704,36 @@ module tb_usb_hid_host #(
         end
     end
 
+    // Debug UART receiver (CFG_UART_DBG=1). Bit time is real time, not usbclk, so it only reads
+    // correctly if the divider matches the clock of the selected engine.
+    localparam real UART_BIT = 1.0e9 / 115200.0; // ns
+    reg [7:0]    uart_ch;
+    reg [8*80:1] uart_line = 0;
+    integer      uart_i;
+    always @(negedge dbg_uart_tx) if (rst_n && `USB_HOST_ENABLE_UART_DBG) begin
+        #(UART_BIT * 1.5);
+        for (uart_i = 0; uart_i < 8; uart_i = uart_i + 1) begin
+            uart_ch[uart_i] = dbg_uart_tx;
+            #(UART_BIT);
+        end
+        if (!dbg_uart_tx || uart_ch > 8'h7E || (uart_ch < 8'h20 && uart_ch != 8'h0A && uart_ch != 8'h0D)) begin
+            $display("FAIL [DEBUG_UART]: stop=%b char=%02x, wrong baud rate?", dbg_uart_tx, uart_ch);
+            $fatal(1);
+        end
+        if (uart_ch == 8'h0A) begin
+            $display("UART: %0s", uart_line);
+            uart_line = 0;
+        end else if (uart_ch != 8'h0D)
+            uart_line = {uart_line[8*79:1], uart_ch};
+    end
+
     integer cyc = 0;
     initial begin
         rst_n = 0;
         repeat (16) @(posedge clk);
         rst_n = 1;
 
-        while (cyc < 4000000) begin
+        while (cyc < (`USB_HOST_ENABLE_UART_DBG ? 8000000 : 4000000)) begin // debug text takes time
             @(posedge clk);
             cyc = cyc + 1;
             if (DEV_MODE == 0 && kbd_ok >= 1 && mouse_ok >= 1) begin

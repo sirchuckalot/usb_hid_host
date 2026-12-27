@@ -9,6 +9,8 @@ Two selectable engines are offered behind [rtl/usb_hid_host.v](rtl/usb_hid_host.
 * **Default (`MINIMAL=0`, 48 MHz):** USB 2.0 Full-Speed (12 Mbps) & Low-Speed (1.5 Mbps), keyboard, mouse + wheel, generic HID gamepads (runtime HID Report Descriptor parser), Xbox 360 / XInput, Switch Pro, USB hubs (4 port max), and opt-in USB-MIDI — in **~589–868 LUTs** and **2–5 BRAMs** (powered by a bit-serial [SERV](third_party/serv/) cpu).
 * **Minimal (`MINIMAL=1`, 12 MHz):** Lightweight UKP engine (from v1) for USB 1.1 Low-Speed keyboards, mice, and basic gamepads in **~300 LUTs** and **1 BRAM**.
 
+Boards with a ULPI PHY (such as the USB3300) instead of raw USB pins can set `PHY_ULPI=1` on the default engine, clocked by the PHY at 60 MHz. Same firmware and outputs, tested in simulation only so far. See [doc/usb_hid_host.md](doc/usb_hid_host.md#ulpi-phy-phy_ulpi1).
+
 ## Usage
 
 For the default build (Keyboard + Mouse + Gamepad + XInput + Switch Pro + Hub, MIDI off), add `rtl/*.v`, `third_party/serv/rtl/*.v`, and the prebuilt [rtl/usb_hid_host_fw.hex](rtl/usb_hid_host_fw.hex) to your project and instantiate `usb_hid_host`. See [rtl/usb_hid_host.v](rtl/usb_hid_host.v) for port documentation.
@@ -49,7 +51,7 @@ The original v1 codebase is preserved on the `v1` branch. The updated `usb_hid_h
 * [Tang Nano 20K](boards/tang-nano-20k/) (Gowin GW2AR-18C, default engine, Yosys + nextpnr-himbaechel): `make bitstream-nano20k`
 * [IceSugar-Pro](boards/icesugar-pro/), [Machdyne Schoko](boards/schoko/), and [ULX3S](boards/ulx3s/) (Lattice ECP5, minimal engine, Yosys + nextpnr-ecp5): run `make` in each board directory.
 * [iCEBreaker](boards/icebreaker/) and [Machdyne Riegel](boards/riegel/) (Lattice iCE40, minimal engine, Yosys + nextpnr-ice40): run `make` in each board directory.
-* Simulation & 4-vendor synthesis audit: `make test-all && make test-configs && make synth-audit`
+* Simulation & 4-vendor synthesis audit: `make test-all && make test-ulpi && make test-configs && make synth-audit`
 
 Connect your USB devices and expect results similar to the following.
 
