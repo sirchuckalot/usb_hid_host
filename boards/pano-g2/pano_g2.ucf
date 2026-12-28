@@ -1,0 +1,42 @@
+# Pano Logic G2 (Rev B and Rev C), for ISE 14.7
+
+CONFIG VCCAUX = "2.5";
+
+# ---- Clock from the Ethernet PHY ----
+NET "clk125"          LOC = "Y13"  | IOSTANDARD = LVCMOS33 | TNM_NET = "clk125";
+TIMESPEC "TS_clk125" = PERIOD "clk125" 8 ns HIGH 50%;
+NET "eth_rst_n"       LOC = "R11"  | IOSTANDARD = LVCMOS33;
+
+# ---- LED in the button, active high ----
+NET "led_red"         LOC = "E12"  | IOSTANDARD = LVCMOS33;
+NET "led_green"       LOC = "F13"  | IOSTANDARD = LVCMOS33;
+NET "led_blue"        LOC = "H13"  | IOSTANDARD = LVCMOS33;
+
+# ---- Serial out: DDC data pin of the micro HDMI connector ----
+NET "uart_tx"         LOC = "AB19" | IOSTANDARD = LVCMOS33;
+
+# ---- USB3300 and hub ----
+NET "usb_ref24"       LOC = "W12"  | IOSTANDARD = LVCMOS33;
+NET "usb_hub_reset_n" LOC = "W11"  | IOSTANDARD = LVCMOS33;
+NET "usb_phy_reset"   LOC = "C9"   | IOSTANDARD = LVCMOS33;
+NET "usb_clkout"      LOC = "C12"  | IOSTANDARD = LVCMOS33 | TNM_NET = "usb_clkout";
+NET "usb_dir"         LOC = "C7"   | IOSTANDARD = LVCMOS33 | TNM = "usb_takeover";
+NET "usb_nxt"         LOC = "C5"   | IOSTANDARD = LVCMOS33 | TNM = "usb_next_pad";
+NET "usb_stp"         LOC = "A5"   | IOSTANDARD = LVCMOS33 | TNM = "usb_stop_pad" | SLEW = FAST;
+NET "usb_data<0>"     LOC = "A7"   | IOSTANDARD = LVCMOS33 | TNM = "usb_data_pads" | SLEW = FAST;
+NET "usb_data<1>"     LOC = "B8"   | IOSTANDARD = LVCMOS33 | TNM = "usb_data_pads" | SLEW = FAST;
+NET "usb_data<2>"     LOC = "A8"   | IOSTANDARD = LVCMOS33 | TNM = "usb_data_pads" | SLEW = FAST;
+NET "usb_data<3>"     LOC = "D6"   | IOSTANDARD = LVCMOS33 | TNM = "usb_data_pads" | SLEW = FAST;
+NET "usb_data<4>"     LOC = "C6"   | IOSTANDARD = LVCMOS33 | TNM = "usb_data_pads" | SLEW = FAST;
+NET "usb_data<5>"     LOC = "B6"   | IOSTANDARD = LVCMOS33 | TNM = "usb_data_pads" | SLEW = FAST;
+NET "usb_data<6>"     LOC = "A6"   | IOSTANDARD = LVCMOS33 | TNM = "usb_data_pads" | SLEW = FAST;
+NET "usb_data<7>"     LOC = "A4"   | IOSTANDARD = LVCMOS33 | TNM = "usb_data_pads" | SLEW = FAST;
+
+# ---- ULPI timing ----
+# USB3300: outputs valid 2 to 5 ns after its clock, inputs need 6 ns. The rest is margin for the board.
+TIMESPEC "TS_usb_clkout" = PERIOD "usb_clkout" 16.658 ns HIGH 50%;
+TIMEGRP "usb_inputs" = "usb_takeover" OR "usb_next_pad" OR "usb_data_pads";
+TIMEGRP "usb_inputs" OFFSET = IN 10.658 ns VALID 11.658 ns BEFORE "usb_clkout" RISING;
+TIMEGRP "usb_data_pads" OFFSET = OUT 8.158 ns AFTER "usb_clkout" RISING;
+TIMEGRP "usb_stop_pad" OFFSET = OUT 8.158 ns AFTER "usb_clkout" RISING;
+TIMESPEC "TS_usb_veto" = FROM "usb_takeover" TO "usb_data_pads" 9.158 ns;

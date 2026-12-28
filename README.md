@@ -50,6 +50,7 @@ The original v1 codebase is preserved on the `v1` branch. The updated `usb_hid_h
 * [Tang Console 60K](boards/tang-console-60k/) (Gowin GW5AT-60B, default engine, Gowin EDA): `make bitstream-console60k`
 * [Tang Nano 20K](boards/tang-nano-20k/) (Gowin GW2AR-18C, default engine, Yosys + nextpnr-himbaechel): `make bitstream-nano20k`
 * [IceSugar-Pro](boards/icesugar-pro/), [Machdyne Schoko](boards/schoko/), and [ULX3S](boards/ulx3s/) (Lattice ECP5, minimal engine, Yosys + nextpnr-ecp5): run `make` in each board directory.
+* [Pano Logic G2](boards/pano-g2/) (Xilinx Spartan-6, default engine through a USB3300 ULPI PHY, ISE 14.7): run `make` in the board directory.
 * [iCEBreaker](boards/icebreaker/) and [Machdyne Riegel](boards/riegel/) (Lattice iCE40, minimal engine, Yosys + nextpnr-ice40): run `make` in each board directory.
 * Simulation & 4-vendor synthesis audit: `make test-all && make test-ulpi && make test-configs && make synth-audit`
 
