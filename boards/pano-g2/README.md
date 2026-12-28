@@ -2,7 +2,7 @@
 
 Standalone demo of `usb_hid_host` with the ULPI engine (`PHY_ULPI=1`). Plug a keyboard, a mouse or a gamepad into the Pano's USB sockets. The LED in the button shows what arrives, and every report is printed as text. No screen, network or CPU firmware build is needed.
 
-Status: builds with ISE 14.7 for Rev B with 0 timing errors (1,325 LUTs, 5 block RAMs) and passes simulation. Not run on a board yet.
+Status: builds with ISE 14.7 for Rev B with 0 timing errors (1,325 LUTs, 5 block RAMs) and passes simulation. On a Rev B, the LED shows the right color for a keyboard, a mouse and a gamepad (December 28, 2026).
 
 | LED in the button | Meaning |
 |---|---|
