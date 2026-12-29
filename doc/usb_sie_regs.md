@@ -50,7 +50,7 @@ A change to this page is a change to both engines, `fw/common/regmap.h` and `sim
 
 ### `0x1000_0004` write: DMA_ADDR
 
-Bits 12:0 = byte address of the packet buffer in BRAM. The hardware advances it, so write it before every XFER. The engines ignore the upper bits. With `ENABLE_MSC=1`, [rtl/usb_msc_port.v](../rtl/usb_msc_port.v) watches the same write and the DMA port, and takes over the payload bytes when bit 31 is set.
+Bits 12:0 = byte address of the packet buffer in BRAM. The hardware advances it, so write it before every XFER. The engines ignore the upper bits. With `ENABLE_MSC=1`, [rtl/usb_msc_port.v](../rtl/usb_msc_port.v) watches the same write and the DMA port, and takes over the payload bytes when bit 31 is set. It also sits between the CPU and these registers: after each data packet it writes DMA_ADDR and XFER again by itself, so an engine needs nothing for this.
 
 ### `0x1000_0004` read: TIMER
 

@@ -106,7 +106,7 @@ Every decoded report pulses a 1-clock strobe (`kbd_report`, `mouse_report`, `pad
 
 Your application sends SCSI commands and moves bytes. It needs no knowledge of USB: packets, repeats, stalls and recovery stay inside the core. The core in turn does not look at what a command means, so any SCSI command works.
 
-Build the firmware with `make fw CFG_MSC=1 OPT=bram` and set `.ENABLE_MSC(1'b1)`, `.COMPRESSED(1'b1)` and `INIT_HEX`. **Status: simulation only, on both engines. Not yet tried on hardware.**
+Build the firmware with `make fw CFG_MSC=1 OPT=bram` and set `.ENABLE_MSC(1'b1)`, `.COMPRESSED(1'b1)` and `INIT_HEX`. **Status: a SanDisk drive was read on a Pano Logic G2 (USB3300, through its hub) with other USB devices connected, before packets were repeated in hardware. Writing, and the D+/D- engine, so far in simulation only.**
 
 One command, everything in `app_clk`, which may be any clock:
 
@@ -134,7 +134,7 @@ Commands every drive knows (multi-byte fields are big-endian):
 | SYNCHRONIZE CACHE | `35 00 00 00 00 00 00 00 00 00` | None. Before the drive is unplugged |
 
 * The core sets no time limit, because only the application knows what it asked for. To give up, lower `msc_req` before `msc_done`. The next command may follow at once.
-* Large commands are faster: every command costs two extra packets, whatever its size.
+* Large commands are much faster: the firmware starts every command, its status and each run of up to 32 data packets, the port repeats the packets in between. 64 sectors or more at a time is a good size.
 * One drive at a time, with 64-byte bulk packets (Full-Speed).
 * Constraints: `usbclk` and `app_clk` are asynchronous. The command inputs and `msc_residue` cross without flip-flops, but they are still when they are used.
 
