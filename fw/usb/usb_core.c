@@ -434,7 +434,7 @@ int usb_enumerate_device(uint8_t new_addr, uint8_t is_fs, uint8_t use_pre, uint8
         }
     }
 
-    return (bound > 0) ? 0 : -7;
+    return (bound > 0) ? 0 : USB_ENUM_UNBOUND;
 }
 
 void usb_host_poll(void) {

@@ -6,12 +6,21 @@
 //
 // After giving up on port 1 the firmware has to switch that port off. Otherwise the drive still waits at address 0
 // when port 2 is reset, both answer there, the hub garbles the answers, and neither device ever gets an address.
+//
+// SCENE 0: the slow device above.
+// SCENE 1: the working mouse is pulled out and put back between two looks at the hub. The hub only shows this in the
+//          port's change bit. The mouse must be set up again.
+// SCENE 2: the flash drive is ready at once, but the firmware has no driver for it. It must be set up once and then
+//          left alone. Setting it up again and again would keep stopping the mouse.
 `timescale 1ns/1ps
 `include "fw_sim_cfg.vh"
 
 module tb_hub_slow_device #(
     parameter integer SLOW_MS = 25,   // 0 = both devices are ready at once
-    parameter integer STOP_MS = 150
+    parameter integer STOP_MS = 150,
+    parameter integer SCENE   = 0,
+    parameter integer WATCH_MS = 20,  // SCENE 2: how long to watch after the first mouse report
+    parameter integer FAST_MS = 480   // Clocks for 1 ms of firmware delay. SIM_FAST turns 1 ms into 10 us.
 );
     reg clk = 0;
     always #10.4166667 clk = ~clk;    // 48 MHz
@@ -132,7 +141,7 @@ module tb_hub_slow_device #(
     // =========================================================================
     // 3. Hub (0), slow flash drive (1) and mouse (2)
     // =========================================================================
-    localparam integer MS = 48000, FAST_MS = 480;    // SIM_FAST turns the firmware's 1 ms delays into 10 us
+    localparam integer MS = 48000;
     reg  [6:0] addr [0:2], new_addr [0:2];
     reg  [7:0] setup [0:7], resp [0:2][0:79];
     integer    rlen [0:2], rpos [0:2], ready_at [0:2], reset_end [0:2];
@@ -141,7 +150,9 @@ module tb_hub_slow_device #(
     reg  [3:0] te = 0;
     reg  [7:0] tok = 0;
     reg  [15:0] crc;
-    integer    i, k, m, p, wlen, hits, who = 0, clashes = 0, resets = 0;
+    integer    i, k, m, p, wlen, hits, who = 0, clashes = 0, resets = 0, resets2 = 0;
+    integer    reports = 0, first = 0, last_poll = 0, gap = 0;
+    reg        swapped = 0;
 
     task clear(input integer d); begin
         addr[d] = 0; new_addr[d] = 0; rlen[d] = 0; rpos[d] = 0; dtog[d] = 1; stall[d] = 0; ready_at[d] = 0;
@@ -188,7 +199,7 @@ module tb_hub_slow_device #(
             end
             16'h2303:
                 if (setup[2] == 8 && !powered && p == 2) begin powered = 1; c_conn[1] = 1; c_conn[2] = 1; end
-                else if (setup[2] == 4) begin enabled[p] = 0; clear(p); reset_end[p] = now + 15*FAST_MS; if (p == 1) resets = resets + 1; end
+                else if (setup[2] == 4) begin enabled[p] = 0; clear(p); reset_end[p] = now + 15*FAST_MS; if (p == 1) resets = resets + 1; else resets2 = resets2 + 1; end
             16'h2301:
                 if (setup[2] == 16) c_conn[p] = 0; else if (setup[2] == 20) c_reset[p] = 0; else if (setup[2] == 1) enabled[p] = 0;
             default: ;
@@ -216,6 +227,8 @@ module tb_hub_slow_device #(
                 else if (tok == 8'h69 && hits == 1) begin
                     if (te != 0 && who == 2) begin   // The mouse moves
                         rlen[2] = 0; rpos[2] = 0; put4(2, 32'h00050300);
+                        if (last_poll != 0 && now - last_poll > gap) gap = now - last_poll;
+                        last_poll = now;
                     end
                     if (stall[who])                begin tx[0] = 8'h1E; answer(1); end
                     else if (now < ready_at[who] || (te != 0 && who != 2)) begin tx[0] = 8'h5A; answer(1); end
@@ -245,19 +258,44 @@ module tb_hub_slow_device #(
                 tok = 0;
             end
         end
+
+        // Out and in again: the new mouse waits for a port reset at address 0
+        if (SCENE == 1 && !swapped && reports == 3 && !got && !active && tok == 0 && ts == T_IDLE) begin
+            swapped = 1; enabled[2] = 0; c_conn[2] = 1; clear(2);
+        end
     end
 
     // =========================================================================
     // 4. Result
     // =========================================================================
     always @(posedge clk) if (mouse_report) begin
-        $display("PASS [hub, slow device %0d ms]: the mouse works, conn=%b clashes=%0d tries at port 1=%0d (%0d ms)",
-                 SLOW_MS, dev_connected, clashes, resets, now/MS);
+        reports = reports + 1;
+        if (first == 0) first = now;
+        if (SCENE == 0) begin
+            $display("PASS [hub, slow device %0d ms]: the mouse works, conn=%b clashes=%0d tries at port 1=%0d (%0d ms)",
+                     SLOW_MS, dev_connected, clashes, resets, now/MS);
+            $finish(0);
+        end
+        if (SCENE == 1 && swapped && resets2 == 2) begin
+            $display("PASS [hub, quick replug]: the mouse works again, conn=%b (%0d ms)", dev_connected, now/MS);
+            $finish(0);
+        end
+    end
+    always @(posedge clk) if (SCENE == 2 && first != 0 && now == first + WATCH_MS*MS) begin
+        if (resets == 1)
+            $display("PASS [hub, no driver]: device set up once, mouse polls=%0d longest gap=%0d us", reports, gap/48);
+        else begin
+            $display("FAIL [hub, no driver]: device set up %0d times, mouse polls=%0d longest gap=%0d us", resets, reports, gap/48);
+            $fatal(1);
+        end
         $finish(0);
     end
     initial begin
         #(STOP_MS*1_000_000.0);
-        $display("FAIL [hub, slow device %0d ms]: no mouse, conn=%b clashes at address 0=%0d", SLOW_MS, dev_connected, clashes);
+        if (SCENE == 1 && swapped)
+            $display("FAIL [hub, quick replug]: the mouse is never set up again, conn=%b resets=%0d", dev_connected, resets2);
+        else
+            $display("FAIL [hub, slow device %0d ms]: no mouse, conn=%b clashes at address 0=%0d", SLOW_MS, dev_connected, clashes);
         $fatal(1);
     end
 endmodule

@@ -123,7 +123,7 @@ CORE_SRCS := \
 	rtl/usb_hid_host_min.v \
 	rtl/usb_hid_host.v
 
-.PHONY: all fw fw-sim update-prebuilt sim-phy-sie sim-ulpi-sie sim-soc sim-hub-slow sim-minimal test-all test-ulpi test-uart test-configs \
+.PHONY: all fw fw-sim update-prebuilt sim-phy-sie sim-ulpi-sie sim-soc sim-hub-slow sim-hub-replug sim-minimal test-all test-ulpi test-uart test-configs \
         synth-audit bitstream-console60k flash-console60k bitstream-nano20k flash-nano20k \
         clean-fw clean
 
@@ -194,6 +194,14 @@ sim-hub-slow: fw-sim
 	  -o $(BUILD)/tb_hub_slow.vvp $(CORE_SRCS) sim/usb_phy_gpio.v sim/tb_hub_slow_device.v
 	$(VVP) $(BUILD)/tb_hub_slow.vvp
 
+# Same hub: the mouse is pulled out and put back between two looks at the port (1), a device without a driver (2)
+sim-hub-replug: fw-sim
+	for n in 1 2; do \
+	  $(IVERILOG) -g2012 -DINIT_BRAM_HEX -DSERV_CLEAR_RAM -I$(BUILD) -P tb_hub_slow_device.SCENE=$$n -P tb_hub_slow_device.SLOW_MS=0 \
+	    -o $(BUILD)/tb_hub_replug.vvp $(CORE_SRCS) sim/usb_phy_gpio.v sim/tb_hub_slow_device.v && \
+	  $(VVP) $(BUILD)/tb_hub_replug.vvp || exit 1; \
+	done
+
 test-all: sim-phy-sie sim-minimal
 	$(MAKE) sim-soc CFG_MIDI=1 DEV_MODE=0
 	$(MAKE) sim-soc CFG_MIDI=1 DEV_MODE=1
@@ -202,6 +210,7 @@ test-all: sim-phy-sie sim-minimal
 	$(MAKE) sim-soc CFG_MIDI=1 DEV_MODE=4
 	$(MAKE) sim-soc CFG_MIDI=1 DEV_MODE=5
 	$(MAKE) sim-hub-slow
+	$(MAKE) sim-hub-replug
 
 # Same six device modes and the same firmware through the ULPI engine
 test-ulpi: sim-ulpi-sie
