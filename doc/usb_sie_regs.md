@@ -33,6 +33,7 @@ A change to this page is a change to both engines, `fw/common/regmap.h` and `sim
 | 12:11 | `line` | `{D+, D-}` as last seen |
 | 13 | `attached` | Device present, filtered (about 5 us stable) |
 | 14 | `fs` | Speed of the attached device: 1 = Full-Speed. Valid when `attached` = 1. |
+| 15 | `data1` | The last data packet received was DATA1. Valid with `rx_len`. Undefined after `rst_n`. |
 
 `res` and `rx_len` hold until the next XFER write or `reset`. **SOFs, handshakes and PHY housekeeping must not disturb them**: the CPU may read them many frames later.
 
@@ -49,7 +50,7 @@ A change to this page is a change to both engines, `fw/common/regmap.h` and `sim
 
 ### `0x1000_0004` write: DMA_ADDR
 
-Bits 12:0 = byte address of the packet buffer in BRAM. The hardware advances it, so write it before every XFER.
+Bits 12:0 = byte address of the packet buffer in BRAM. The hardware advances it, so write it before every XFER. The engines ignore the upper bits. With `ENABLE_MSC=1`, [rtl/usb_msc_port.v](../rtl/usb_msc_port.v) watches the same write and the DMA port, and takes over the payload bytes when bit 31 is set.
 
 ### `0x1000_0004` read: TIMER
 
@@ -89,7 +90,7 @@ Packet buffer, at most 68 bytes:
 * The DATA PID of an IN is not stored: received payload starts at offset 3.
 * Bytes after an IN payload may be overwritten with its CRC16. The engine never writes more than 64 bytes, whatever the device sends.
 * The buffer belongs to the hardware while `busy` = 1.
-* The hardware does not report whether an IN carried DATA0 or DATA1, so firmware cannot detect a repeat caused by a lost ACK.
+* A device that misses the ACK sends the same packet again. `data1` shows this: a repeat has the DATA0/DATA1 of the packet before. The drive firmware checks it, the HID polling does not.
 * The SOF frame number is always 0. HID and MIDI devices do not need it.
 
 ## Timing

@@ -89,6 +89,7 @@ The firmware (`fw/`) is modular C compiled with `riscv-gcc -Os -flto`:
 * `fw/usb/usb_xinput.c`: Wired Xbox 360 / XInput (`FF/5D/01` and `FF/5D/81` clones), LED init, optional `xpad` init read, 20-byte report decoding, and rumble OUT.
 * `fw/usb/usb_hub.c`: 1-level 4-port USB Hub enumeration, port hot-plug polling, and Low-Speed-over-Full-Speed `PRE` transactions.
 * `fw/usb/usb_midi.c`: Opt-in USB-MIDI (`01/03`) 32-bit event packet streaming.
+* `fw/usb/usb_msc.c`: Opt-in USB drives (`08/06/50`). Wraps the application's SCSI commands for USB and handles stalls and recovery.
 
 You do not need a RISC-V toolchain to use the default build — a prebuilt image is checked in at [rtl/usb_hid_host_fw.hex](../rtl/usb_hid_host_fw.hex). To trim unused classes or switch optimization targets, run `make fw` with any combination of `CFG_*` flags and `OPT=lut|bram|fast`; `tools/build_fw.py` automatically selects the smallest BRAM size (4, 6, or 8 KB) and writes `build/usb_hid_host_cfg.vh`.
 
@@ -100,6 +101,42 @@ Every decoded report pulses a 1-clock strobe (`kbd_report`, `mouse_report`, `pad
 * **Mouse:** `mouse_btn[7:0]`, signed 12-bit `mouse_dx` / `mouse_dy`, and signed 8-bit `mouse_wheel`.
 * **Gamepad / XInput / Switch Pro:** Unified `pad_dpad[3:0]` (`{up, down, left, right}`), `pad_btns[11:0]` (`{r3, l3, guide, start, select, rb, lb, y, x, b, a, extra}`), signed 8-bit sticks `pad_lx/ly/rx/ry`, triggers `pad_lt/rt`, and optional XInput rumble input `pad_rumble[15:0]`.
 * **USB-MIDI (`ENABLE_MIDI=1`):** Raw 32-bit USB-MIDI Event Packet on `midi_pkt` with `midi_valid` strobe.
+
+### USB drives (`ENABLE_MSC=1`)
+
+Your application sends SCSI commands and moves bytes. It needs no knowledge of USB: packets, repeats, stalls and recovery stay inside the core. The core in turn does not look at what a command means, so any SCSI command works.
+
+Build the firmware with `make fw CFG_MSC=1 OPT=bram` and set `.ENABLE_MSC(1'b1)`, `.COMPRESSED(1'b1)` and `INIT_HEX`. **Status: simulation only, on both engines. Not yet tried on hardware.**
+
+One command, everything in `app_clk`, which may be any clock:
+
+1. Wait for `msc_ready`: a drive is plugged in.
+2. Set `msc_cdb` (first byte in `[7:0]`), `msc_cdb_len`, `msc_lun`, `msc_in` and `msc_len`, then raise `msc_req`. Hold all of them.
+3. Move the data with valid/ready: `msc_rx_*` for `msc_in=1`, `msc_tx_*` for `msc_in=0`. The core takes exactly `msc_len` bytes. If you are slow, the drive waits.
+4. Wait for `msc_done` and look at `msc_status`. Read the rest of the data, `msc_len - msc_residue` bytes in all.
+5. Lower `msc_req`.
+
+| `msc_status` | Meaning | What to do |
+|---|---|---|
+| 0 | Good | |
+| 1 | The drive refused | Ask why with REQUEST SENSE (`03`) |
+| 2 | USB failure, or no drive | Assume nothing was transferred. The core has already reset the drive, so try again |
+
+Commands every drive knows (multi-byte fields are big-endian):
+
+| Command | `msc_cdb` bytes | Data |
+|---|---|---|
+| TEST UNIT READY | `00 00 00 00 00 00` | None. Repeat until status 0, with REQUEST SENSE in between |
+| REQUEST SENSE | `03 00 00 00 12 00` | 18 bytes in |
+| READ CAPACITY | `25 00 00 00 00 00 00 00 00 00` | 8 bytes in: last sector, sector size |
+| READ(10) | `28 00 LBA(4) 00 COUNT(2) 00` | COUNT sectors in |
+| WRITE(10) | `2A 00 LBA(4) 00 COUNT(2) 00` | COUNT sectors out |
+| SYNCHRONIZE CACHE | `35 00 00 00 00 00 00 00 00 00` | None. Before the drive is unplugged |
+
+* The core sets no time limit, because only the application knows what it asked for. To give up, lower `msc_req` before `msc_done`. The next command may follow at once.
+* Large commands are faster: every command costs two extra packets, whatever its size.
+* One drive at a time, with 64-byte bulk packets (Full-Speed).
+* Constraints: `usbclk` and `app_clk` are asynchronous. The command inputs and `msc_residue` cross without flip-flops, but they are still when they are used.
 
 ### Carrying the outputs into another clock
 

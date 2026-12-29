@@ -2,7 +2,7 @@
 
 nand2mario
 
-`usb_hid_host` is a compact, vendor-independent FPGA core supporting USB keyboards, mice, gamepads, Xbox 360/XInput, Switch Pro, USB hubs, and (optionally) USB-MIDI, all using **a few hundred LUTs**. It is designed for FPGA retro gaming and computing projects and uses an all-in-one design.
+`usb_hid_host` is a compact, vendor-independent FPGA core supporting USB keyboards, mice, gamepads, Xbox 360/XInput, Switch Pro, USB hubs, and (optionally) USB-MIDI and USB drives, all using **a few hundred LUTs**. It is designed for FPGA retro gaming and computing projects and uses an all-in-one design.
 
 Two selectable engines are offered behind [rtl/usb_hid_host.v](rtl/usb_hid_host.v):
 
@@ -22,10 +22,11 @@ make fw                                # Default: KBD+MOUSE+GAMEPAD+XINPUT+HUB (
 make fw OPT=bram                       # RV32IC compressed (smallest BRAM)
 make fw OPT=fast                       # QERV W=4 (~2x faster polling)
 make fw CFG_MIDI=1                     # Enable USB-MIDI
+make fw CFG_MSC=1 OPT=bram             # Enable USB drives (SCSI pass-through)
 make fw CFG_GAMEPAD=0 CFG_XINPUT=0 CFG_HID_RDESC=0   # Boot Kbd+Mouse+Hub only
 ```
 
-Individual toggles (default `1` unless noted): `CFG_KBD`, `CFG_MOUSE`, `CFG_GAMEPAD`, `CFG_XINPUT`, `CFG_HUB`, `CFG_HID_RDESC`, `CFG_RUMBLE`, `CFG_MIDI=0`, `CFG_UART_DBG=0`.
+Individual toggles (default `1` unless noted): `CFG_KBD`, `CFG_MOUSE`, `CFG_GAMEPAD`, `CFG_XINPUT`, `CFG_HUB`, `CFG_HID_RDESC`, `CFG_RUMBLE`, `CFG_MIDI=0`, `CFG_MSC=0`, `CFG_UART_DBG=0`.
 
 For FPGA boards with PMOD ports, [usb_host_pmod](https://github.com/nand2mario/usb_host_pmod) is designed to work with `usb_hid_host`.
 
