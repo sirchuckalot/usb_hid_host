@@ -62,8 +62,8 @@ module usb_msc_port (
     reg       ready, done, echo;
     reg [9:0] cnt0, cnt1;               // Received bytes in buffer i
 
-    (* ASYNC_REG = "TRUE" *) reg [2:0] u0, u1;  // act, t_app
-    (* ASYNC_REG = "TRUE" *) reg [4:0] a0, a1;  // echo, done, ready, t_usb
+    (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) reg [2:0] u0, u1;  // act, t_app
+    (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) reg [4:0] a0, a1;  // echo, done, ready, t_usb
     always @(posedge clk)     {u1, u0} <= {u0, act, t_app};
     always @(posedge app_clk) {a1, a0} <= {a0, echo, done, ready, t_usb};
     wire       u_act  = u1[2];
@@ -148,7 +148,13 @@ module usb_msc_port (
     assign msc_rx_valid = rx_v;
     assign msc_tx_ready = act && !msc_in && !a_full[half] && (left != 32'd0);
 
-    initial {act, t_app, half, rx_v, pos} = 14'd0;
+    initial begin
+        act   = 1'b0;
+        t_app = 2'b00;
+        half  = 1'b0;
+        rx_v  = 1'b0;
+        pos   = 9'd0;
+    end
 
     always @(posedge app_clk) begin
         if (tx_put)      mem[{half, pos}] <= msc_tx_data;
