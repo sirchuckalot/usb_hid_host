@@ -135,6 +135,7 @@ Commands every drive knows (multi-byte fields are big-endian):
 
 * The core sets no time limit, because only the application knows what it asked for. To give up, lower `msc_req` before `msc_done`. The next command may follow at once.
 * Large commands are much faster: the firmware starts every command, its status and each run of up to 32 data packets, the port repeats the packets in between. 64 sectors or more at a time is a good size.
+* The drive has a slot of its own, beside the four for keyboard, mouse and gamepad. `dev_connected` does not show it, `msc_ready` does.
 * One drive at a time, with 64-byte bulk packets (Full-Speed).
 * Constraints: `usbclk` and `app_clk` are asynchronous. The command inputs and `msc_residue` cross without flip-flops, but they are still when they are used.
 
