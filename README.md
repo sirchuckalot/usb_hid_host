@@ -11,6 +11,10 @@ Two selectable engines are offered behind [rtl/usb_hid_host.v](rtl/usb_hid_host.
 
 Boards with a ULPI PHY (such as the USB3300) instead of raw USB pins can set `PHY_ULPI=1` on the default engine, clocked by the PHY at 60 MHz. Same firmware and outputs. **Runs on real hardware:** keyboard, mouse and gamepad through a hub on a Pano Logic G2 (Spartan-6, USB3300). See [doc/usb_hid_host.md](doc/usb_hid_host.md#ulpi-phy-phy_ulpi1).
 
+**USB drives (opt-in):** the application sends SCSI commands and moves bytes, the core does everything USB. Full-Speed on either engine (with D+/D- pins in simulation only so far).
+
+**High-Speed, 480 Mbps (opt-in, ULPI only):** for USB drives. Slower keyboards, mice and gamepads keep working next to the drive, on the same hub. On the Pano Logic G2, a SanDisk flash drive was read at 10 MB/s with keyboard and mouse in use, against 0.44 MB/s at Full-Speed. See [doc/usb_hid_host.md](doc/usb_hid_host.md).
+
 ## Usage
 
 For the default build (Keyboard + Mouse + Gamepad + XInput + Switch Pro + Hub, MIDI off), add `rtl/*.v`, `third_party/serv/rtl/*.v`, and the prebuilt [rtl/usb_hid_host_fw.hex](rtl/usb_hid_host_fw.hex) to your project and instantiate `usb_hid_host`. See [rtl/usb_hid_host.v](rtl/usb_hid_host.v) for port documentation.
@@ -23,10 +27,11 @@ make fw OPT=bram                       # RV32IC compressed (smallest BRAM)
 make fw OPT=fast                       # QERV W=4 (~2x faster polling)
 make fw CFG_MIDI=1                     # Enable USB-MIDI
 make fw CFG_MSC=1 OPT=bram             # Enable USB drives (SCSI pass-through)
+make fw CFG_MSC=1 CFG_HS=1 OPT=bram    # ... at High-Speed (ULPI only)
 make fw CFG_GAMEPAD=0 CFG_XINPUT=0 CFG_HID_RDESC=0   # Boot Kbd+Mouse+Hub only
 ```
 
-Individual toggles (default `1` unless noted): `CFG_KBD`, `CFG_MOUSE`, `CFG_GAMEPAD`, `CFG_XINPUT`, `CFG_HUB`, `CFG_HID_RDESC`, `CFG_RUMBLE`, `CFG_MIDI=0`, `CFG_MSC=0`, `CFG_UART_DBG=0`.
+Individual toggles (default `1` unless noted): `CFG_KBD`, `CFG_MOUSE`, `CFG_GAMEPAD`, `CFG_XINPUT`, `CFG_HUB`, `CFG_HID_RDESC`, `CFG_RUMBLE`, `CFG_MIDI=0`, `CFG_MSC=0`, `CFG_HS=0`, `CFG_UART_DBG=0`. Set the matching parameters of `usb_hid_host` as well, `usb_hid_host_cfg.vh` has their values.
 
 For FPGA boards with PMOD ports, [usb_host_pmod](https://github.com/nand2mario/usb_host_pmod) is designed to work with `usb_hid_host`.
 
@@ -41,10 +46,16 @@ The original v1 codebase is preserved on the `v1` branch. The updated `usb_hid_h
 
 ## Resource Usage
 
-| Mode | Xilinx 7-series | Gowin GW2A | Lattice ECP5 | Altera Cyc4E |
-|---|---|---|---|---|
-| **Default** | 589 LUT6, 2 RAMB36 | 797 LUT4, 5 BRAM | 868 LUT4, 5 BRAM | 1,140 LE, 9 M9K |
-| **Minimal** | 416 LUT6, 0 BRAM | 333 LUT4, 1 BRAM | 325 LUT4, 1 BRAM | 814 LE, 0 BRAM |
+| Mode | Xilinx 7-series | Xilinx Spartan-6 | Gowin GW2A | Lattice ECP5 | Altera Cyc4E |
+|---|---|---|---|---|---|
+| **Default** | 589 LUT6, 2 RAMB36 | 624 LUT6, 4 RAMB16 | 797 LUT4, 5 BRAM | 868 LUT4, 5 BRAM | 1,140 LE, 9 M9K |
+| **Minimal** | 416 LUT6, 0 BRAM | 355 LUT6, 0 BRAM | 333 LUT4, 1 BRAM | 325 LUT4, 1 BRAM | 814 LE, 0 BRAM |
+| **Default + drives** | 1,101 LUT6, 4 RAMB36 | 1,129 LUT6, 5 RAMB16 | - | - | 1,802 LE, 11 M9K |
+| **ULPI** | 551 LUT6, 2 RAMB36 | 547 LUT6, 4 RAMB16 | - | - | 981 LE, 9 M9K |
+| **ULPI + drives** | 1,065 LUT6, 4 RAMB36 | 1,069 LUT6, 5 RAMB16 | - | - | 1,669 LE, 11 M9K |
+| **ULPI + drives + High-Speed** | 1,177 LUT6, 4 RAMB36 | 1,192 LUT6, 5 RAMB16 | - | - | 1,796 LE, 11 M9K |
+
+From Yosys, `make synth-audit`. The Spartan-6 column and the last four rows were measured with Yosys 0.33, `-` = not measured. On Xilinx, all modes but Minimal need 8 RAM64M (32 LUTs) more. The rows with drives use `OPT=bram`, whose compressed instructions cost some logic but keep the firmware in 8 KB.
 
 ## Sample projects & verification
 

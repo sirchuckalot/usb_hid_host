@@ -2,7 +2,7 @@
 
 nand2mario 12/2026
 
-`usb_hid_host` is an all-in-one, vendor-independent USB 2.0 Full-Speed (12 Mbps) and Low-Speed (1.5 Mbps) host core for small FPGAs. It connects directly to the USB `D+`/`D-` pins through 3.3 V GPIO (no external PHY IC required) and decodes keyboards, mice, generic HID gamepads, Xbox 360/XInput controllers, Nintendo Switch Pro controllers, 4-port USB hubs, and (optionally) USB-MIDI in **~589–868 LUTs** and **2–5 BRAMs**.
+`usb_hid_host` is an all-in-one, vendor-independent USB 2.0 Full-Speed (12 Mbps) and Low-Speed (1.5 Mbps) host core for small FPGAs. It connects directly to the USB `D+`/`D-` pins through 3.3 V GPIO (no external PHY IC required) and decodes keyboards, mice, generic HID gamepads, Xbox 360/XInput controllers, Nintendo Switch Pro controllers, 4-port USB hubs, and (optionally) USB-MIDI in **~589–868 LUTs** and **2–5 BRAMs**. USB drives are optional, and so is High-Speed (480 Mbps) for them with an external [ULPI PHY](#ulpi-phy-phy_ulpi1).
 
 For ultra-tight designs that only need USB 1.1 Low-Speed HID, setting `MINIMAL=1` selects the original 12 MHz UKP microcode engine (~300 LUTs, 1 BRAM). See [usb_hid_host_ukp.md](usb_hid_host_ukp.md) for the UKP architecture.
 
