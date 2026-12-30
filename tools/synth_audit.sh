@@ -57,6 +57,8 @@ run_case() {
 }
 
 echo "=== usb_hid_host v2 Multi-Vendor & Configuration Synthesis Audit ==="
+$YOSYS -V
+echo "Synthesis only: no place and route, no bitstream. Other Yosys versions give other numbers."
 echo "Config                         | Vendor       | Logic               | Regs    | Block RAM"
 echo "-------------------------------+--------------+---------------------+---------+------------"
 
@@ -78,6 +80,7 @@ run_case "Default (8KB, OPT=lut)"        intel  "synth_intel -family cycloneive"
 
 echo "-------------------------------+--------------+---------------------+---------+------------"
 # Default config with an external ULPI PHY instead of D+/D- pins
+run_case "PHY_ULPI=1 (8KB, OPT=lut)"     gowin  "synth_gowin -family gw2a -nolutram -nowidelut -noalu" "$DEF_LUT -set PHY_ULPI 1"
 run_case "PHY_ULPI=1 (8KB, OPT=lut)"     ecp5   "synth_ecp5"                                           "$DEF_LUT -set PHY_ULPI 1"
 run_case "PHY_ULPI=1 (8KB, OPT=lut)"     xilinx "synth_xilinx -family xc7 -flatten"                    "$DEF_LUT -set PHY_ULPI 1"
 run_case "PHY_ULPI=1 (8KB, OPT=lut)"     spartan6 "synth_xilinx -family xc6s -flatten"                 "$DEF_LUT -set PHY_ULPI 1"
@@ -86,7 +89,7 @@ run_case "PHY_ULPI=1 (8KB, OPT=lut)"     intel  "synth_intel -family cycloneive"
 echo "-------------------------------+--------------+---------------------+---------+------------"
 # USB drives, then High-Speed as well (8KB, OPT=bram)
 DRIVES="${DEF_LUT/-set COMPRESSED 0/-set COMPRESSED 1} -set ENABLE_MSC 1"
-for v in "xilinx:synth_xilinx -family xc7 -flatten" "spartan6:synth_xilinx -family xc6s -flatten" "intel:synth_intel -family cycloneive"; do
+for v in "gowin:synth_gowin -family gw2a -nolutram -nowidelut -noalu" "ecp5:synth_ecp5" "xilinx:synth_xilinx -family xc7 -flatten" "spartan6:synth_xilinx -family xc6s -flatten" "intel:synth_intel -family cycloneive"; do
     run_case "Drives"                          "${v%%:*}" "${v#*:}" "$DRIVES"
     run_case "PHY_ULPI=1, drives"              "${v%%:*}" "${v#*:}" "$DRIVES -set PHY_ULPI 1"
     run_case "PHY_ULPI=1, drives, High-Speed"  "${v%%:*}" "${v#*:}" "$DRIVES -set PHY_ULPI 1 -set ENABLE_HS 1"

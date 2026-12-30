@@ -2,9 +2,9 @@
 
 nand2mario 12/2026
 
-`usb_hid_host` is an all-in-one, vendor-independent USB 2.0 Full-Speed (12 Mbps) and Low-Speed (1.5 Mbps) host core for small FPGAs. It connects directly to the USB `D+`/`D-` pins through 3.3 V GPIO (no external PHY IC required) and decodes keyboards, mice, generic HID gamepads, Xbox 360/XInput controllers, Nintendo Switch Pro controllers, 4-port USB hubs, and (optionally) USB-MIDI in **~589–868 LUTs** and **2–5 BRAMs**. USB drives are optional, and so is High-Speed (480 Mbps) for them with an external [ULPI PHY](#ulpi-phy-phy_ulpi1).
+`usb_hid_host` is an all-in-one, vendor-independent USB 2.0 Full-Speed (12 Mbps) and Low-Speed (1.5 Mbps) host core for small FPGAs. It connects directly to the USB `D+`/`D-` pins through 3.3 V GPIO (no external PHY IC required) and decodes keyboards, mice, generic HID gamepads, Xbox 360/XInput controllers, Nintendo Switch Pro controllers, 4-port USB hubs, and (optionally) USB-MIDI in **~577–797 LUTs** and **2–5 BRAMs**. USB drives are optional, and so is High-Speed (480 Mbps) for them with an external [ULPI PHY](#ulpi-phy-phy_ulpi1).
 
-For ultra-tight designs that only need USB 1.1 Low-Speed HID, setting `MINIMAL=1` selects the original 12 MHz UKP microcode engine (~300 LUTs, 1 BRAM). See [usb_hid_host_ukp.md](usb_hid_host_ukp.md) for the UKP architecture.
+For ultra-tight designs that only need USB 1.1 Low-Speed HID, setting `MINIMAL=1` selects the original 12 MHz UKP microcode engine (~450–507 LUTs, 0–1 BRAM). See [usb_hid_host_ukp.md](usb_hid_host_ukp.md) for the UKP architecture.
 
 ## Why a Bit-Serial CPU + Soft USB PHY?
 
@@ -106,7 +106,7 @@ Every decoded report pulses a 1-clock strobe (`kbd_report`, `mouse_report`, `pad
 
 Your application sends SCSI commands and moves bytes. It needs no knowledge of USB: packets, repeats, stalls and recovery stay inside the core. The core in turn does not look at what a command means, so any SCSI command works.
 
-Build the firmware with `make fw CFG_MSC=1 OPT=bram` and set `.ENABLE_MSC(1'b1)`, `.COMPRESSED(1'b1)` and `INIT_HEX`. **Status: runs on a Pano Logic G2 (USB3300, through its hub) with one 8 GB SanDisk drive: reading, writing, use together with mouse and keyboard, and pulling the drive out and putting it back. The D+/D- engine so far in simulation only.**
+Build the firmware with `make fw CFG_MSC=1 OPT=bram` and set `.ENABLE_MSC(1'b1)`, `.COMPRESSED(1'b1)` and `INIT_HEX`. **Status: runs on a Pano Logic G2 (USB3300, through its hub) with one 8 GB SanDisk drive: reading, writing, use together with mouse and keyboard, and pulling the drive out and putting it back. With D+/D- pins the same port and firmware work at Full-Speed, but in simulation only: that needs a test on a real board.**
 
 One command, everything in `app_clk`, which may be any clock:
 
@@ -137,7 +137,7 @@ Commands every drive knows (multi-byte fields are big-endian):
 * Large commands are much faster: the firmware starts every command, its status and each run of up to 32 data packets, the port repeats the packets in between. 64 sectors or more at a time is a good size.
 * The drive has a slot of its own, beside the four for keyboard, mouse and gamepad. `dev_connected` does not show it, `msc_ready` does.
 * One drive at a time.
-* High-Speed: ULPI engine only, build the firmware with `CFG_HS=1` as well and set `.ENABLE_HS(1'b1)`. The application sees no difference. A device that cannot do High-Speed runs as before. Behind a High-Speed hub, mouse, keyboard and gamepad are reached through split transactions, a Full-Speed drive is not supported there. **Status: runs on a Pano Logic G2 (USB3300, through its hub) with a SanDisk drive at High-Speed next to mouse and keyboard.** While the drive works, the others are asked in turns, one per round.
+* High-Speed: ULPI engine only, not planned for D+/D- pins ([why](../README.md)). Build the firmware with `CFG_HS=1` as well and set `.ENABLE_HS(1'b1)`. The application sees no difference. A device that cannot do High-Speed runs as before. Behind a High-Speed hub, mouse, keyboard and gamepad are reached through split transactions, a Full-Speed drive is not supported there. **Status: runs on a Pano Logic G2 (USB3300, through its hub) with a SanDisk drive at High-Speed next to mouse and keyboard.** While the drive works, the others are asked in turns, one per round.
 * Constraints: `usbclk` and `app_clk` are asynchronous. The command inputs and `msc_residue` cross without flip-flops, but they are still when they are used.
 
 ### Carrying the outputs into another clock

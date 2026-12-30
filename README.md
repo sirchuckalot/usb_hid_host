@@ -6,14 +6,24 @@ nand2mario
 
 Two selectable engines are offered behind [rtl/usb_hid_host.v](rtl/usb_hid_host.v):
 
-* **Default (`MINIMAL=0`, 48 MHz):** USB 2.0 Full-Speed (12 Mbps) & Low-Speed (1.5 Mbps), keyboard, mouse + wheel, generic HID gamepads (runtime HID Report Descriptor parser), Xbox 360 / XInput, Switch Pro, USB hubs (4 port max), and opt-in USB-MIDI — in **~589–868 LUTs** and **2–5 BRAMs** (powered by a bit-serial [SERV](third_party/serv/) cpu).
-* **Minimal (`MINIMAL=1`, 12 MHz):** Lightweight UKP engine (from v1) for USB 1.1 Low-Speed keyboards, mice, and basic gamepads in **~300 LUTs** and **1 BRAM**.
+* **Default (`MINIMAL=0`, 48 MHz):** USB 2.0 Full-Speed (12 Mbps) & Low-Speed (1.5 Mbps), keyboard, mouse + wheel, generic HID gamepads (runtime HID Report Descriptor parser), Xbox 360 / XInput, Switch Pro, USB hubs (4 port max), and opt-in USB-MIDI — in **~577–797 LUTs** and **2–5 BRAMs** (powered by a bit-serial [SERV](third_party/serv/) cpu).
+* **Minimal (`MINIMAL=1`, 12 MHz):** Lightweight UKP engine (from v1) for USB 1.1 Low-Speed keyboards, mice, and basic gamepads in **~450–507 LUTs** and **0–1 BRAM**.
 
 Boards with a ULPI PHY (such as the USB3300) instead of raw USB pins can set `PHY_ULPI=1` on the default engine, clocked by the PHY at 60 MHz. Same firmware and outputs. **Runs on real hardware:** keyboard, mouse and gamepad through a hub on a Pano Logic G2 (Spartan-6, USB3300). See [doc/usb_hid_host.md](doc/usb_hid_host.md#ulpi-phy-phy_ulpi1).
 
-**USB drives (opt-in):** the application sends SCSI commands and moves bytes, the core does everything USB. Full-Speed on either engine (with D+/D- pins in simulation only so far).
+**USB drives (opt-in):** the application sends SCSI commands and moves bytes, the core does everything USB. Full-Speed with D+/D- pins or a ULPI PHY.
 
 **High-Speed, 480 Mbps (opt-in, ULPI only):** for USB drives. Slower keyboards, mice and gamepads keep working next to the drive, on the same hub. On the Pano Logic G2, a SanDisk flash drive was read at 10 MB/s with keyboard and mouse in use, against 0.44 MB/s at Full-Speed. See [doc/usb_hid_host.md](doc/usb_hid_host.md).
+
+**What works where** (default engine, CPU firmware and drive port are the same for both):
+
+| | D+/D- pins (48 MHz) | ULPI PHY (60 MHz) |
+|---|---|---|
+| Keyboard, mouse, gamepad, hub, Low-Speed and Full-Speed mixed | yes, the fixes made since the v2 release in simulation only | yes, tested on a Pano Logic G2 |
+| USB drives at Full-Speed | yes, **in simulation only: needs a test on a real board** | yes, tested on a Pano Logic G2 |
+| High-Speed, and slower devices behind a High-Speed hub | **no** | yes, tested on a Pano Logic G2 |
+
+High-Speed on D+/D- pins is not planned. [usb_sie_phy.v](rtl/usb_sie_phy.v) samples the pins at 48 MHz, which is made for 12 Mbps. 480 Mbps would need a new receiver and transmitter, and pins and a board with High-Speed signaling. A ULPI PHY has all of that.
 
 ## Usage
 
@@ -48,14 +58,16 @@ The original v1 codebase is preserved on the `v1` branch. The updated `usb_hid_h
 
 | Mode | Xilinx 7-series | Xilinx Spartan-6 | Gowin GW2A | Lattice ECP5 | Altera Cyc4E |
 |---|---|---|---|---|---|
-| **Default** | 589 LUT6, 2 RAMB36 | 624 LUT6, 4 RAMB16 | 797 LUT4, 5 BRAM | 868 LUT4, 5 BRAM | 1,140 LE, 9 M9K |
-| **Minimal** | 416 LUT6, 0 BRAM | 355 LUT6, 0 BRAM | 333 LUT4, 1 BRAM | 325 LUT4, 1 BRAM | 814 LE, 0 BRAM |
-| **Default + drives** | 1,101 LUT6, 4 RAMB36 | 1,129 LUT6, 5 RAMB16 | - | - | 1,802 LE, 11 M9K |
-| **ULPI** | 551 LUT6, 2 RAMB36 | 547 LUT6, 4 RAMB16 | - | - | 981 LE, 9 M9K |
-| **ULPI + drives** | 1,065 LUT6, 4 RAMB36 | 1,069 LUT6, 5 RAMB16 | - | - | 1,669 LE, 11 M9K |
-| **ULPI + drives + High-Speed** | 1,177 LUT6, 4 RAMB36 | 1,192 LUT6, 5 RAMB16 | - | - | 1,796 LE, 11 M9K |
+| **Default** | 577 LUT6, 2 RAMB36 | 590 LUT6, 4 RAMB16 | 797 LUT4, 5 BRAM | 769 LUT4, 5 BRAM | 1,105 LE, 9 M9K |
+| **Minimal** | 507 LUT6, 0 RAMB36 | 506 LUT6, 0 RAMB16 | 450 LUT4, 1 BRAM | 494 LUT4, 1 BRAM | 897 LE, 0 M9K |
+| **Default + drives** | 1,067 LUT6, 4 RAMB36 | 1,079 LUT6, 5 RAMB16 | 1,514 LUT4, 7 BRAM | 1,642 LUT4, 7 BRAM | 1,832 LE, 11 M9K |
+| **ULPI** | 531 LUT6, 2 RAMB36 | 541 LUT6, 4 RAMB16 | 725 LUT4, 5 BRAM | 817 LUT4, 5 BRAM | 984 LE, 9 M9K |
+| **ULPI + drives** | 1,045 LUT6, 4 RAMB36 | 1,056 LUT6, 5 RAMB16 | 1,453 LUT4, 7 BRAM | 1,603 LUT4, 7 BRAM | 1,699 LE, 11 M9K |
+| **ULPI + drives + High-Speed** | 1,152 LUT6, 4 RAMB36 | 1,146 LUT6, 5 RAMB16 | 1,587 LUT4, 7 BRAM | 1,753 LUT4, 7 BRAM | 1,863 LE, 11 M9K |
 
-From Yosys, `make synth-audit`. The Spartan-6 column and the last four rows were measured with Yosys 0.33, `-` = not measured. On Xilinx, all modes but Minimal need 8 RAM64M (32 LUTs) more. The rows with drives use `OPT=bram`, whose compressed instructions cost some logic but keep the firmware in 8 KB.
+**These are estimates from Yosys 0.72, all from the same version and the same source.** They come from synthesis only (`make synth-audit`): nothing was placed, routed or made into a bitstream for this table, and a vendor's own tools will give other numbers. So will other Yosys versions: 0.33 says 1,226 LUT4 instead of 769 for the default engine on ECP5.
+
+On Xilinx, all modes but Minimal need 8 RAM64M (32 LUTs) more. The rows with drives use `OPT=bram`, whose compressed instructions cost some logic but keep the firmware in 8 KB.
 
 ## Sample projects & verification
 

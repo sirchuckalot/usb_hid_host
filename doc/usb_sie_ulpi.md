@@ -31,7 +31,7 @@ SOF and ACK need no fetch and enter at `S_CMD`. A received packet enters at `S_W
 | Two bytes ready behind the PID | The PHY may take bytes on consecutive clocks at the start of a packet, faster than the shared BRAM can deliver. |
 | Received length has its own counter | The CPU may read it after later SOFs and PHY register writes. Sharing it was a bug, see `RX_LEN_HOLD` in the testbench. |
 | PHY register writes only when the mode changes | Speed, PRE and bus reset are all in Function Control. Nothing is read back. |
-| Full-Speed and Low-Speed only | Same scope as the core. High-Speed would need chirp and a much faster data path. |
+| High-Speed is optional (`ENABLE_HS=1`) | Chirp, 512-byte packets and split transactions, for USB drives. Only here: `usb_sie_phy.v` stays at Full-Speed and Low-Speed. |
 
 ## On hardware
 
