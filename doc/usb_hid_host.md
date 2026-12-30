@@ -106,7 +106,7 @@ Every decoded report pulses a 1-clock strobe (`kbd_report`, `mouse_report`, `pad
 
 Your application sends SCSI commands and moves bytes. It needs no knowledge of USB: packets, repeats, stalls and recovery stay inside the core. The core in turn does not look at what a command means, so any SCSI command works.
 
-Build the firmware with `make fw CFG_MSC=1 OPT=bram` and set `.ENABLE_MSC(1'b1)`, `.COMPRESSED(1'b1)` and `INIT_HEX`. **Status: a SanDisk drive was read on a Pano Logic G2 (USB3300, through its hub) with other USB devices connected, before packets were repeated in hardware. Writing, and the D+/D- engine, so far in simulation only.**
+Build the firmware with `make fw CFG_MSC=1 OPT=bram` and set `.ENABLE_MSC(1'b1)`, `.COMPRESSED(1'b1)` and `INIT_HEX`. **Status: runs on a Pano Logic G2 (USB3300, through its hub) with one 8 GB SanDisk drive: reading, writing, use together with mouse and keyboard, and pulling the drive out and putting it back. The D+/D- engine so far in simulation only.**
 
 One command, everything in `app_clk`, which may be any clock:
 
