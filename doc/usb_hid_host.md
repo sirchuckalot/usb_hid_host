@@ -100,6 +100,7 @@ Every decoded report pulses a 1-clock strobe (`kbd_report`, `mouse_report`, `pad
 * **Keyboard:** `kbd_modifiers` (modifier bitmask) and `kbd_key1..kbd_key6` (USB HID usage scancodes, up to 6-key rollover).
 * **Mouse:** `mouse_btn[7:0]`, signed 12-bit `mouse_dx` / `mouse_dy`, and signed 8-bit `mouse_wheel`.
 * **Gamepad / XInput / Switch Pro:** Unified `pad_dpad[3:0]` (`{up, down, left, right}`), `pad_btns[11:0]` (`{r3, l3, guide, start, select, rb, lb, y, x, b, a, extra}`), signed 8-bit sticks `pad_lx/ly/rx/ry`, triggers `pad_lt/rt`, and optional XInput rumble input `pad_rumble[15:0]`.
+  * Ordinary HID gamepads with 15 buttons or more (8BitDo and others) are sorted into this order, L2 and R2 arrive as `pad_lt` and `pad_rt`, 0 or 255. HID gives buttons numbers but no names, so gamepads with fewer buttons keep their own order: button 1 is `extra`, button 2 is `a`, and so on.
 * **USB-MIDI (`ENABLE_MIDI=1`):** Raw 32-bit USB-MIDI Event Packet on `midi_pkt` with `midi_valid` strobe.
 
 ### USB drives (`ENABLE_MSC=1`)
