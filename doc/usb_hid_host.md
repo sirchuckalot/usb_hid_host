@@ -137,7 +137,7 @@ Commands every drive knows (multi-byte fields are big-endian):
 * Large commands are much faster: the firmware starts every command, its status and each run of up to 32 data packets, the port repeats the packets in between. 64 sectors or more at a time is a good size.
 * The drive has a slot of its own, beside the four for keyboard, mouse and gamepad. `dev_connected` does not show it, `msc_ready` does.
 * One drive at a time.
-* High-Speed: ULPI engine only, build the firmware with `CFG_HS=1` as well and set `.ENABLE_HS(1'b1)`. The application sees no difference. A device that cannot do High-Speed runs as before. Behind a High-Speed hub, mouse, keyboard and gamepad are reached through split transactions, a Full-Speed drive is not supported there. **Status: a SanDisk drive read and written at High-Speed on a Pano Logic G2 (USB3300, through its hub). Split transactions so far in simulation only.**
+* High-Speed: ULPI engine only, build the firmware with `CFG_HS=1` as well and set `.ENABLE_HS(1'b1)`. The application sees no difference. A device that cannot do High-Speed runs as before. Behind a High-Speed hub, mouse, keyboard and gamepad are reached through split transactions, a Full-Speed drive is not supported there. **Status: runs on a Pano Logic G2 (USB3300, through its hub) with a SanDisk drive at High-Speed next to mouse and keyboard.** While the drive works, the others are asked in turns, one per round.
 * Constraints: `usbclk` and `app_clk` are asynchronous. The command inputs and `msc_residue` cross without flip-flops, but they are still when they are used.
 
 ### Carrying the outputs into another clock
