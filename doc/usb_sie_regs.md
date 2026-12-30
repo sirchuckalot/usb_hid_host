@@ -97,11 +97,19 @@ Packet buffer, at most 68 bytes:
 
 ## High-Speed
 
-Only `usb_sie_ulpi` with `ENABLE_HS=1`. The firmware starts a bus reset as always. If the device answers with a chirp, the engine chirps back until the reset ends, and `hs` reads 1 from then on. Every transfer then goes out at High-Speed, whatever `fs` and `pre` say. A SOF goes out every 125 us, still with frame number 0.
+Only `usb_sie_ulpi` with `ENABLE_HS=1`. The firmware starts a bus reset as always. If the device answers with a chirp, the engine chirps back until the reset ends, and `hs` reads 1 from then on. Every transfer then goes out at High-Speed. A SOF goes out every 125 us, with a frame number that counts up every 1 ms.
 
 * The engine takes or gives a byte on every clock, so BRAM and drive port need `DMA_FAST=1`.
 * NYET counts as ACK, and PING is not used: a device without room answers the next OUT with NAK.
-* No split transactions: Full- and Low-Speed devices behind a High-Speed hub cannot be reached. The firmware leaves them alone.
+* `pre` = 1 makes a transfer a split, for a slower device behind a High-Speed hub. Bits 1:0 change their meaning, `res` can also be 6 = NYET (the hub is not done yet), and the packet buffer starts with the four bytes of the SPLIT token, so everything else moves up by 4.
+
+| Bits 2:0 | Transfer | Packets |
+|---|---|---|
+| 5 | Start, OUT or SETUP | SPLIT, token, data, handshake from the hub |
+| 7 | Start, IN. Complete, OUT or SETUP | SPLIT, token, handshake from the hub |
+| 4 | Complete, IN | SPLIT, token, data or handshake from the hub. Data gets no ACK. |
+
+* The firmware does the rest (`usb_split`): one start, then completes until the hub has the result. It announces every split as a control transfer, interrupt endpoints too. The hub then does not expect splits in fixed microframes.
 * When the PHY reports a disconnect, `hs` and `attached` go to 0 and the PHY returns to Full-Speed.
 
 ## Timing
