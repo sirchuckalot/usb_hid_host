@@ -34,6 +34,8 @@ A change to this page is a change to both engines, `fw/common/regmap.h` and `sim
 | 13 | `attached` | Device present, filtered (about 5 us stable) |
 | 14 | `fs` | Speed of the attached device: 1 = Full-Speed. Valid when `attached` = 1. |
 | 15 | `data1` | The last data packet received was DATA1. Valid with `rx_len`. Undefined after `rst_n`. |
+| 18:16 | `rx_len` | Bits 9:7 of `rx_len`, High-Speed only |
+| 19 | `hs` | The bus runs at High-Speed. Always 0 unless `usb_sie_ulpi` has `ENABLE_HS=1`. |
 
 `res` and `rx_len` hold until the next XFER write or `reset`. **SOFs, handshakes and PHY housekeeping must not disturb them**: the CPU may read them many frames later.
 
@@ -70,7 +72,7 @@ Starts one transfer. Ignored while `busy` = 1 or `reset` = 1.
 | 0 | `is_tx` | 1 = OUT or SETUP, 0 = IN |
 | 1 | `fs` | Speed of the target device: 1 = Full-Speed |
 | 2 | `pre` | 1 = Low-Speed device behind a Full-Speed hub, send PRE. Only used when `fs` = 0. |
-| 9:3 | `tx_len` | OUT/SETUP payload bytes, 0–64, without DATA PID |
+| 12:3 | `tx_len` | OUT/SETUP payload bytes, 0–64, without DATA PID. With `ENABLE_HS=1` up to 512, and for an IN 512 means that so many bytes are welcome |
 
 `busy` reads 1 from the next clock on, so firmware can poll right after the write.
 
@@ -92,6 +94,15 @@ Packet buffer, at most 68 bytes:
 * The buffer belongs to the hardware while `busy` = 1.
 * A device that misses the ACK sends the same packet again. `data1` shows this: a repeat has the DATA0/DATA1 of the packet before. The drive firmware checks it, the HID polling does not.
 * The SOF frame number is always 0. HID and MIDI devices do not need it.
+
+## High-Speed
+
+Only `usb_sie_ulpi` with `ENABLE_HS=1`. The firmware starts a bus reset as always. If the device answers with a chirp, the engine chirps back until the reset ends, and `hs` reads 1 from then on. Every transfer then goes out at High-Speed, whatever `fs` and `pre` say. A SOF goes out every 125 us, still with frame number 0.
+
+* The engine takes or gives a byte on every clock, so BRAM and drive port need `DMA_FAST=1`.
+* NYET counts as ACK, and PING is not used: a device without room answers the next OUT with NAK.
+* No split transactions: Full- and Low-Speed devices behind a High-Speed hub cannot be reached. The firmware leaves them alone.
+* When the PHY reports a disconnect, `hs` and `attached` go to 0 and the PHY returns to Full-Speed.
 
 ## Timing
 
